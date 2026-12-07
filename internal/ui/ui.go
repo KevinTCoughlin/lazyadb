@@ -175,7 +175,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case devicesMsg:
 		m.err = msg.err
+		// The selection is a device, not a row: keep it on the same serial
+		// when others come or go above it, or the scoped log, mute, and
+		// install would silently retarget a different phone.
+		var selectedSerial string
+		if m.selected < len(m.devices) {
+			selectedSerial = m.devices[m.selected].Serial
+		}
 		m.devices = msg.devices
+		for i, d := range m.devices {
+			if d.Serial == selectedSerial {
+				m.selected = i
+				break
+			}
+		}
 		if m.selected >= len(m.devices) {
 			m.selected = max(0, len(m.devices)-1)
 		}
