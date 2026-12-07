@@ -84,7 +84,14 @@ func parseDevices(out string) []Device {
 			continue
 		}
 		d := Device{Serial: fields[0], State: fields[1]}
-		for _, kv := range fields[2:] {
+		rest := fields[2:]
+		// The one multi-word state. Its help text that follows has no
+		// key:value fields we know, so the loop below skips it.
+		if d.State == "no" && len(rest) > 0 && rest[0] == "permissions" {
+			d.State = "no permissions"
+			rest = rest[1:]
+		}
+		for _, kv := range rest {
 			key, value, ok := strings.Cut(kv, ":")
 			if !ok {
 				continue
