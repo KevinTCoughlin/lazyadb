@@ -48,3 +48,29 @@ func TestParseDevicesEmpty(t *testing.T) {
 		t.Errorf("got %+v, want no devices", devices)
 	}
 }
+
+// On Linux without udev rules adb reports a multi-word state followed by a
+// help text, all before the usual key:value fields.
+func TestParseDevicesNoPermissions(t *testing.T) {
+	out := "List of devices attached\n" +
+		"0123456789ABCDEF       no permissions (missing udev rules? user is in the plugdev group); see [http://developer.android.com/tools/device.html] usb:3-1 transport_id:2\n" +
+		"R5CT30XXXXX            device usb:1 model:SM_S908B transport_id:3\n"
+
+	devices := parseDevices(out)
+	if len(devices) != 2 {
+		t.Fatalf("got %d devices, want 2: %+v", len(devices), devices)
+	}
+	d := devices[0]
+	if d.Serial != "0123456789ABCDEF" || d.State != "no permissions" {
+		t.Errorf("device = %+v, want state %q", d, "no permissions")
+	}
+	if d.TransportID != "2" {
+		t.Errorf("transport_id = %q, want 2", d.TransportID)
+	}
+	if d.Online() {
+		t.Error("a device without permissions must not report Online")
+	}
+	if devices[1].Model != "SM_S908B" {
+		t.Errorf("next device = %+v", devices[1])
+	}
+}
