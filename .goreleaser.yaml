@@ -1,0 +1,65 @@
+# Cross-compiled lazyadb archives for a release-please tag.
+# release-please owns CHANGELOG.md and the GitHub release notes; this file
+# only builds binaries, archives, and checksums. See .github/workflows/release.yml.
+version: 2
+
+project_name: lazyadb
+
+snapshot:
+  version_template: "{{ .Version }}-snapshot"
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: lazyadb
+    main: ./cmd/lazyadb
+    binary: lazyadb
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    # Stamp the binary with the commit time rather than the wall clock, and
+    # inject the version metadata `lazyadb --version` prints.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+      - -X main.commit={{ .FullCommit }}
+      - -X main.date={{ .CommitDate }}
+
+archives:
+  - id: lazyadb
+    formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - LICENSE
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true
+
+release:
+  github:
+    owner: KevinTCoughlin
+    name: lazyadb
+  prerelease: auto
+  # release-please creates the release (and its changelog notes) before
+  # GoReleaser runs. Keep those notes and only attach artifacts.
+  mode: keep-existing

@@ -73,11 +73,32 @@ not tailed.
 
 ## Install
 
+lazyadb needs `adb` (Android platform-tools) on your `PATH`.
+
+### Prebuilt release
+
+[GitHub Releases](https://github.com/KevinTCoughlin/lazyadb/releases) carry
+archives for Linux, macOS, and Windows, each on amd64 and arm64, starting
+with v0.1.0. Download the archive for your machine and `checksums.txt` from
+the same release, then check the archive before unpacking it:
+
+```bash
+sha256sum --ignore-missing -c checksums.txt   # Linux
+shasum -a 256 -c checksums.txt                # macOS
+```
+
+Windows archives are `.zip`; the others are `.tar.gz`. Put the `lazyadb`
+binary on your `PATH`. `lazyadb --version` prints the release version,
+commit, and build date.
+
+### From source
+
 ```bash
 go install github.com/kevintcoughlin/lazyadb/cmd/lazyadb@latest
 ```
 
-Requires Go 1.25+ and `adb` (Android platform-tools) on your `PATH`.
+`go install` requires Go 1.25+. A source build that is not a module version
+reports `dev` until release `-ldflags` fill it in.
 
 Built on [Bubble Tea](https://github.com/charmbracelet/bubbletea) with
 [Bubbles](https://github.com/charmbracelet/bubbles) for the scrolling viewport
@@ -89,6 +110,7 @@ goroutine dumps, which are a different format entirely.
 
 ```bash
 lazyadb                      # tail every attached device
+lazyadb --version            # print version, commit, and build date
 lazyadb -adb /opt/adb        # use a specific adb binary
 lazyadb -poll 5s             # re-scan for devices less aggressively
 lazyadb -mouse               # scroll with the mouse wheel
