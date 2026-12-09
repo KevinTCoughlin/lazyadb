@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -17,6 +19,39 @@ import (
 	"github.com/kevintcoughlin/lazyadb/internal/known"
 	"github.com/kevintcoughlin/lazyadb/internal/ui"
 )
+
+// Build metadata, overridden at release time via -ldflags
+// "-X main.version=...". See .goreleaser.yaml. Defaults keep `go build` and
+// `go run` working; versionLine fills in module and VCS data when those are
+// present, so `go install` still reports a real version.
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
+func versionLine() string {
+	v, c, d := version, commit, date
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if v == "dev" && info.Main.Version != "" && info.Main.Version != "(devel)" {
+			v = info.Main.Version
+		}
+		for _, setting := range info.Settings {
+			switch setting.Key {
+			case "vcs.revision":
+				if c == "none" && setting.Value != "" {
+					c = setting.Value
+				}
+			case "vcs.time":
+				if d == "unknown" && setting.Value != "" {
+					d = setting.Value
+				}
+			}
+		}
+	}
+	return fmt.Sprintf("lazyadb %s (commit %s, built %s, %s/%s, %s)",
+		v, c, d, runtime.GOOS, runtime.GOARCH, runtime.Version())
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -47,7 +82,12 @@ func run() error {
 	jobs := flag.Int("jobs", 0, "max simultaneous installs; 0 means one per device")
 	knownPath := flag.String("known", "", "path to the known wireless devices file (default: user config dir)")
 	mouse := flag.Bool("mouse", false, "scroll with the mouse wheel; most terminals then need a modifier (often shift) to select text")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(versionLine())
+		return nil
+	}
 
 	client := adb.New(*binary)
 	ctx, cancel := context.WithCancel(context.Background())
