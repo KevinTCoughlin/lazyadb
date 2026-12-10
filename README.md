@@ -97,7 +97,7 @@ commit, and build date.
 go install github.com/kevintcoughlin/lazyadb/cmd/lazyadb@latest
 ```
 
-`go install` requires Go 1.25+. A source build that is not a module version
+`go install` requires Go 1.24.7+. A source build that is not a module version
 reports `dev` until release `-ldflags` fill it in.
 
 Built on [Bubble Tea](https://github.com/charmbracelet/bubbletea) with
