@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0 (2026-12-10)
+
+
+### Fixed
+
+* **adb:** read the "no permissions" device state whole ([#14](https://github.com/KevinTCoughlin/lazyadb/issues/14)) [skip ci] ([70d1b68](https://github.com/KevinTCoughlin/lazyadb/commit/70d1b686b118d2bdb58794caef0fccb25e5c132c))
+* **ui:** keep the device selection on the same device when the list changes ([#13](https://github.com/KevinTCoughlin/lazyadb/issues/13)) [skip ci] ([6a4df89](https://github.com/KevinTCoughlin/lazyadb/commit/6a4df8995f83cf72337d0f1e3652df274734966f))
+
+## Changelog
+
 All notable changes to lazyadb are documented in this file.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
