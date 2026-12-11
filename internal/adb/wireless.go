@@ -52,6 +52,32 @@ func (c *Client) MDNSServices(ctx context.Context) ([]MDNSService, error) {
 	return parseMDNSServices(out), nil
 }
 
+// MDNSCheck asks the adb server whether its mDNS discovery backend is
+// running, returning the version line it reports. Every wireless flow depends
+// on it, and a disabled backend otherwise looks exactly like "no devices".
+func (c *Client) MDNSCheck(ctx context.Context) (string, error) {
+	out, err := c.output(ctx, "mdns", "check")
+	if err != nil {
+		return "", fmt.Errorf("adb mdns check: %w", err)
+	}
+	return parseMDNSCheck(out)
+}
+
+// parseMDNSCheck accepts "mdns daemon version [...]" and treats anything that
+// reads as a failure as one, since some adb builds report an unavailable
+// backend on stdout with a zero exit status.
+func parseMDNSCheck(out string) (string, error) {
+	out = strings.TrimSpace(out)
+	lower := strings.ToLower(out)
+	if out == "" || strings.Contains(lower, "unavailable") || strings.Contains(lower, "error") || strings.Contains(lower, "disabled") {
+		if out == "" {
+			out = "no output"
+		}
+		return "", fmt.Errorf("adb mdns check: %s", lastLine(out))
+	}
+	return lastLine(out), nil
+}
+
 func parseMDNSServices(out string) []MDNSService {
 	var services []MDNSService
 	for _, line := range strings.Split(out, "\n") {

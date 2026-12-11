@@ -229,6 +229,9 @@ func (m Model) disconnect(svc adb.MDNSService) tea.Cmd {
 // handlePairKey drives the pairing panel while it is open and no text input
 // is active.
 func (m Model) handlePairKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.qr != nil {
+		return m.handleQRKey(msg)
+	}
 	switch msg.String() {
 	case "q", "ctrl+c":
 		m.quitting = true
@@ -262,6 +265,9 @@ func (m Model) handlePairKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.forget(row.device)
 		}
 		return m, m.disconnect(row.service)
+	case "p":
+		// Pair with QR code: the phone scans instead of the user typing.
+		return m.startQR()
 	case "m":
 		// mDNS is unreliable across VLANs and locked-down corporate wifi, so
 		// typing the address off the device's screen has to stay possible.
@@ -297,6 +303,9 @@ func (m Model) selectedRow() (pairRow, bool) {
 }
 
 func (m Model) pairPanelView(width, height int) string {
+	if m.qr != nil {
+		return m.qrView(width, height)
+	}
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("WIRELESS PAIRING"))
 	b.WriteString("\n")
@@ -323,6 +332,8 @@ func (m Model) pairPanelView(width, height int) string {
 		b.WriteString(dimStyle.Render("→ Pair device with pairing code, then press r to rescan"))
 		b.WriteString("\n")
 		b.WriteString(dimStyle.Render("or m to type the address shown on screen."))
+		b.WriteString("\n")
+		b.WriteString(dimStyle.Render("Or press p and scan with → Pair device with QR code."))
 	case len(m.services) == 0:
 		// Paired before, but nothing is advertising. Say so explicitly, or
 		// this reads as a broken discovery rather than absent devices.
@@ -459,11 +470,17 @@ func (m Model) pairStatusBar() string {
 	case modePairAddr:
 		return statusStyle.Render("device address (host:port): " + m.input.View() + "  enter: next  esc: cancel")
 	}
+	if m.qr != nil {
+		if m.qr.err != nil {
+			return statusStyle.Render("p: new code  esc: back  q: quit")
+		}
+		return statusStyle.Render("scan with the phone  p: new code  esc: cancel  q: quit")
+	}
 	if m.pairErr != nil {
 		return errorStyle.Render("! " + m.pairErr.Error())
 	}
 	if m.pairBusy {
 		return statusStyle.Render("pairing…")
 	}
-	return statusStyle.Render("j/k: select  enter: pair/connect  d: disconnect/forget  m: manual  r: rescan  w/esc: close  q: quit")
+	return statusStyle.Render("j/k: select  enter: pair/connect  p: pair with QR  d: disconnect/forget  m: manual  r: rescan  w/esc: close  q: quit")
 }
