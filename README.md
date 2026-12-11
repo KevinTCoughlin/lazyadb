@@ -53,6 +53,15 @@ Early. What works today:
   hand this means pairing and then digging the other port out of `adb mdns
   services`. Manual address entry is there too, because mDNS does not survive
   most corporate wifi.
+- **QR-code pairing** — `p` in the pairing panel shows a QR code to scan from
+  the phone's *Wireless debugging → Pair device with QR code* (Android 11+).
+  The code carries a one-off service name and password; lazyadb waits up to
+  two minutes for the phone to advertise that name over mDNS, then runs
+  `adb pair` with the password and attaches as above. It needs nothing beyond
+  the `adb` binary, but the host must receive mDNS (UDP 5353) from the phone:
+  on Fedora, allow it with `sudo firewall-cmd --permanent --add-service=mdns
+  && sudo firewall-cmd --reload`. lazyadb checks `adb mdns check` first and
+  says so when discovery is down or sees nothing at all.
 - **Reattaching to known devices** — paired devices are remembered and
   reconnected at startup. Pairing survives a reboot but the *connection* does
   not, and the connect port is dynamic, so reattaching follows the device's
@@ -129,7 +138,7 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 | mouse wheel | scroll the log or device list (with `-mouse`) |
 | `enter` | expand or fold the selected stack trace |
 | `e` | cycle minimum level: all → warnings → errors |
-| `w` | open the wireless pairing panel (`enter` pairs/connects, `d` disconnects or forgets) |
+| `w` | open the wireless pairing panel (`enter` pairs/connects, `p` pairs with a QR code, `d` disconnects or forgets) |
 | `i` | install an APK across the current scope |
 | `/` | filter by substring (message or tag), plus `pid:N` tokens; `enter` applies, `esc` clears |
 | `p` | mute/unmute the selected device (device panel); pause the log (log panel) |

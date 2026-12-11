@@ -50,3 +50,15 @@ func TestParseMDNSServicesEmpty(t *testing.T) {
 		t.Errorf("got %+v, want none", got)
 	}
 }
+
+func TestParseMDNSCheck(t *testing.T) {
+	got, err := parseMDNSCheck("mdns daemon version [adb discovery 0.0.0]\n")
+	if err != nil || got != "mdns daemon version [adb discovery 0.0.0]" {
+		t.Errorf("parseMDNSCheck(ok) = %q, %v", got, err)
+	}
+	for _, out := range []string{"", "ERROR: mdns daemon unavailable", "mdns discovery disabled"} {
+		if _, err := parseMDNSCheck(out); err == nil {
+			t.Errorf("parseMDNSCheck(%q) reported a working backend", out)
+		}
+	}
+}

@@ -103,6 +103,10 @@ type Model struct {
 	pairAddr     string
 	pairResult   *fleet.PairResult
 	pairErr      error
+	// qr is the "pair with QR code" attempt on screen, if any; qrSeq numbers
+	// attempts so a cancelled one's result is recognisably stale.
+	qr    *qrState
+	qrSeq int
 
 	width, height int
 	err           error
@@ -260,6 +264,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A newly connected device should show up in the fleet immediately,
 		// and the pairing service it was advertising is now gone.
 		return m, tea.Batch(m.refresh(), m.discover())
+
+	case qrDoneMsg:
+		return m.handleQRDone(msg)
 
 	case tea.KeyMsg:
 		return m.handleKey(msg)
