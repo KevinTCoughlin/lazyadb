@@ -97,6 +97,48 @@ func TestCausedByAndMoreAttach(t *testing.T) {
 	}
 }
 
+// Java prints a chained cause at the left margin: only the frames and the
+// "... N more" lines under it are indented. This is a real crash as logcat's
+// brief format hands it to us, after the "E/AndroidRuntime( 1234): " prefix
+// is stripped.
+func TestUnindentedCausedByStaysInTrace(t *testing.T) {
+	b := New(100)
+	for _, text := range []string{
+		"java.lang.RuntimeException: Unable to start activity ComponentInfo{com.a/com.a.Main}",
+		"\tat android.app.ActivityThread.performLaunchActivity(ActivityThread.java:3449)",
+		"\tat android.os.Looper.loop(Looper.java:223)",
+		"Caused by: java.lang.NullPointerException: Attempt to invoke virtual method on a null object reference",
+		"\tat com.a.Main.onCreate(Main.java:42)",
+		"\t... 11 more",
+	} {
+		b.Append(line("A", 'E', "AndroidRuntime", text))
+	}
+
+	entries := b.View(Filter{})
+	if len(entries) != 1 {
+		t.Fatalf("got %d entries, want 1 (the cause split off): %+v", len(entries), entries)
+	}
+	if got := len(entries[0].Frames); got != 5 {
+		t.Errorf("Frames = %+v, want 5", entries[0].Frames)
+	}
+	// The root cause is usually what you are searching for.
+	if got := b.View(Filter{Text: "NullPointerException"}); len(got) != 1 || got[0] != entries[0] {
+		t.Errorf("searching for the cause found %+v, want the whole trace", got)
+	}
+}
+
+// An unindented "Caused by:" only continues a trace already in progress; on
+// its own it is an ordinary message.
+func TestUnindentedCausedByNeedsATrace(t *testing.T) {
+	b := New(100)
+	b.Append(line("A", 'E', "App", "request failed"))
+	b.Append(line("A", 'E', "App", "Caused by: timeout"))
+
+	if got := b.Len(); got != 2 {
+		t.Errorf("Len() = %d, want 2", got)
+	}
+}
+
 func TestEvictionDoesNotStrandContinuationTargets(t *testing.T) {
 	b := New(2)
 	b.Append(line("A", 'E', "AndroidRuntime", "FATAL EXCEPTION: main"))
