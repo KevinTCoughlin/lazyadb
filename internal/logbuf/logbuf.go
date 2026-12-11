@@ -117,7 +117,10 @@ func isContinuation(prev *Entry, line fleet.Line) bool {
 		return false
 	}
 	if !looksLikeFrame(line.Text) {
-		return false
+		// Java prints a chained cause at the left margin, unlike the frames
+		// around it, so it is only recognisable by following a trace that
+		// is already accumulating frames.
+		return prev.IsTrace() && strings.HasPrefix(line.Text, "Caused by:")
 	}
 	// Only attach to something that could plausibly have thrown: a warning
 	// or worse, or an entry already accumulating frames.
