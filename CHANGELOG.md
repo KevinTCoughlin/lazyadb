@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/KevinTCoughlin/lazyadb/compare/v0.2.0...v0.3.0) (2026-12-12)
+
+
+### Added
+
+* **logcat:** filter the merged log by package name across devices ([#25](https://github.com/KevinTCoughlin/lazyadb/issues/25)) ([76bbfd0](https://github.com/KevinTCoughlin/lazyadb/commit/76bbfd02f7e326ccc43748bc38d2bd561a1fd926))
+
 ## [0.2.0](https://github.com/KevinTCoughlin/lazyadb/compare/v0.1.0...v0.2.0) (2026-12-11)
 
 
