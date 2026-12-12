@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/KevinTCoughlin/lazyadb/compare/v0.1.0...v0.2.0) (2026-12-11)
+
+
+### Added
+
+* **pairing:** pair with a QR code from the pairing panel ([#22](https://github.com/KevinTCoughlin/lazyadb/issues/22)) ([4548afd](https://github.com/KevinTCoughlin/lazyadb/commit/4548afdf2d79401b95a4f53e80c49a2cc4e21dd5))
+
+
+### Fixed
+
+* **logbuf:** keep an unindented "Caused by:" in its stack trace ([#21](https://github.com/KevinTCoughlin/lazyadb/issues/21)) [skip ci] ([94fef45](https://github.com/KevinTCoughlin/lazyadb/commit/94fef45fd983b49af3e7a04945a698eb87dcf0f0))
+
 ## 0.1.0 (2026-12-10)
 
 
