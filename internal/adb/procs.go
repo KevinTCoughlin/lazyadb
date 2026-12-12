@@ -16,6 +16,9 @@ import (
 // which lists everything by default and prints just its header when given
 // flags it does not know. So when the first form fails or lists nothing,
 // plain ps is tried.
+//
+// An empty listing is an error, never an answer: the caller would take it to
+// mean that every process it asked about has exited.
 func (c *Client) Processes(ctx context.Context, serial string) (map[int]string, error) {
 	out, err := c.output(ctx, "-s", serial, "shell", "ps", "-A", "-o", "PID,NAME")
 	if err == nil {
@@ -23,11 +26,18 @@ func (c *Client) Processes(ctx context.Context, serial string) (map[int]string, 
 			return procs, nil
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("adb -s %s shell ps: %w", serial, err)
+	}
 	out, err = c.output(ctx, "-s", serial, "shell", "ps")
 	if err != nil {
 		return nil, fmt.Errorf("adb -s %s shell ps: %w", serial, err)
 	}
-	return parseProcesses(out), nil
+	procs := parseProcesses(out)
+	if len(procs) == 0 {
+		return nil, fmt.Errorf("adb -s %s shell ps: no processes listed", serial)
+	}
+	return procs, nil
 }
 
 // parseProcesses reads either ps layout. The PID column is found from the

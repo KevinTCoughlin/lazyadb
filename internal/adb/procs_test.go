@@ -114,3 +114,11 @@ func TestProcessesPrefersTheModernListing(t *testing.T) {
 		t.Errorf("Processes() = %v, want %v", got, want)
 	}
 }
+
+func TestProcessesTreatsAnEmptyListingAsAnError(t *testing.T) {
+	header := `echo "USER PID PPID VSIZE RSS WCHAN PC NAME"`
+	got, err := New(psADB(t, header, header)).Processes(context.Background(), "a")
+	if err == nil {
+		t.Errorf("Processes() = %v, nil; want an error for a listing with no rows", got)
+	}
+}

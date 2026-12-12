@@ -41,7 +41,8 @@ type Line struct {
 const firstAttachBacklog = 200
 
 // procScanTimeout bounds one process listing. The tail waits on it, so a
-// device that stops answering must not stall its log for long.
+// device whose shell stops answering holds its log for this long per attempt;
+// the process table spaces failed attempts out.
 const procScanTimeout = 3 * time.Second
 
 // Fleet owns one logcat tail per online device.
@@ -189,7 +190,7 @@ func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []s
 	})
 	_ = stream.Scan(func(raw string) {
 		line := parseLine(serial, raw)
-		procs.stamp(&line, line.At)
+		procs.stamp(&line)
 		f.emit(line)
 	})
 }
