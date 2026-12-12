@@ -1,6 +1,7 @@
 package logbuf
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
@@ -273,6 +274,120 @@ func TestPIDFilter(t *testing.T) {
 
 	if got := b.View(Filter{}); len(got) != 4 {
 		t.Errorf("no PID filter kept %d entries, want 4 (including the pid-less line)", len(got))
+	}
+}
+
+func procLine(serial string, pid int, proc, text string) fleet.Line {
+	return fleet.Line{Serial: serial, Level: 'I', Tag: "T", PID: pid, Proc: proc, Text: text}
+}
+
+func texts(entries []*Entry) []string {
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = e.Line.Text
+	}
+	return out
+}
+
+func TestPkgFilterSpansDevicesAndRestarts(t *testing.T) {
+	b := New(100)
+	// The same app on two phones has two unrelated PIDs, and a third after
+	// it crashes and restarts on the first phone.
+	b.Append(procLine("A", 3121, "com.example.app", "A before crash"))
+	b.Append(procLine("B", 8800, "com.example.app", "B running"))
+	b.Append(procLine("A", 914, "system_server", "A system"))
+	b.Append(procLine("B", 3121, "com.other.app", "B other app with A's pid"))
+	b.Append(procLine("A", 4500, "com.example.app", "A after restart"))
+	b.Append(procLine("A", 4520, "com.example.app:remote", "A remote process"))
+	b.Append(procLine("A", 4600, "com.example.app.debug", "A debug build"))
+	b.Append(procLine("A", 4700, "com.example.application", "A longer name"))
+	b.Append(procLine("B", 77, "", "B unnamed process"))
+
+	tests := []struct {
+		name   string
+		filter Filter
+		want   []string
+	}{
+		{
+			name:   "one package, every device, every pid it has had",
+			filter: Filter{Pkgs: []string{"com.example.app"}},
+			want:   []string{"A before crash", "B running", "A after restart", "A remote process"},
+		},
+		{
+			name:   "trailing star is a prefix",
+			filter: Filter{Pkgs: []string{"com.example.app*"}},
+			want: []string{"A before crash", "B running", "A after restart", "A remote process",
+				"A debug build", "A longer name"},
+		},
+		{
+			name:   "two packages",
+			filter: Filter{Pkgs: []string{"com.other.app", "system_server"}},
+			want:   []string{"A system", "B other app with A's pid"},
+		},
+		{
+			name:   "scoped to one device",
+			filter: Filter{Pkgs: []string{"com.example.app"}, Serial: "B"},
+			want:   []string{"B running"},
+		},
+		{
+			name:   "combined with text",
+			filter: Filter{Pkgs: []string{"com.example.app"}, Text: "restart"},
+			want:   []string{"A after restart"},
+		},
+		{
+			name:   "a pid adds to the packages rather than narrowing them",
+			filter: Filter{Pkgs: []string{"com.other.app"}, PIDs: []int{77}},
+			want:   []string{"B other app with A's pid", "B unnamed process"},
+		},
+		{
+			name:   "a bare star still needs a named process",
+			filter: Filter{Pkgs: []string{"*"}},
+			want: []string{"A before crash", "B running", "A system", "B other app with A's pid",
+				"A after restart", "A remote process", "A debug build", "A longer name"},
+		},
+		{
+			name:   "unknown package",
+			filter: Filter{Pkgs: []string{"com.example"}},
+			want:   []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := texts(b.View(tt.filter)); !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPkgFilterIgnoresCase(t *testing.T) {
+	b := New(10)
+	b.Append(procLine("A", 1, "com.Example.App", "hello"))
+	if got := b.View(ParseQuery("PKG:COM.example.APP")); len(got) != 1 {
+		t.Errorf("matched %d entries, want 1", len(got))
+	}
+}
+
+func TestParseQueryPkg(t *testing.T) {
+	tests := []struct {
+		query string
+		text  string
+		pkgs  []string
+		pids  []int
+	}{
+		{"pkg:com.example.app", "", []string{"com.example.app"}, nil},
+		{"crash pkg:com.example.app  now", "crash now", []string{"com.example.app"}, nil},
+		{"pkg:a.b pkg:c.d*", "", []string{"a.b", "c.d*"}, nil},
+		{"pkg:a.b pid:12 x", "x", []string{"a.b"}, []int{12}},
+		{"pkg:", "pkg:", nil, nil},
+		{"mypkg:a.b", "mypkg:a.b", nil, nil},
+	}
+	for _, tt := range tests {
+		got := ParseQuery(tt.query)
+		if got.Text != tt.text || !slices.Equal(got.Pkgs, tt.pkgs) || !slices.Equal(got.PIDs, tt.pids) {
+			t.Errorf("ParseQuery(%q) = text %q pkgs %v pids %v, want text %q pkgs %v pids %v",
+				tt.query, got.Text, got.Pkgs, got.PIDs, tt.text, tt.pkgs, tt.pids)
+		}
 	}
 }
 

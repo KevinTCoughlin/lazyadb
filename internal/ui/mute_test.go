@@ -88,3 +88,20 @@ func TestPIDFilterFromPrompt(t *testing.T) {
 		t.Errorf("rendered line should show the pid: %q", row)
 	}
 }
+
+func TestPkgFilterFromPromptSpansDevices(t *testing.T) {
+	m := modelWithLines(t, 0)
+	for _, l := range []fleet.Line{
+		{Serial: "a", Level: 'I', Tag: "App", PID: 3121, Proc: "com.example.app", Text: "mine on a"},
+		{Serial: "b", Level: 'I', Tag: "App", PID: 8800, Proc: "com.example.app", Text: "mine on b"},
+		{Serial: "a", Level: 'I', Tag: "Sys", PID: 914, Proc: "system_server", Text: "theirs"},
+	} {
+		next, _ := m.Update(lineMsg(l))
+		m = next.(Model)
+	}
+	m.filter = "pkg:com.example.app"
+	entries := m.visibleEntries()
+	if len(entries) != 2 || entries[0].Line.Serial != "a" || entries[1].Line.Serial != "b" {
+		t.Errorf("pkg filter = %+v, want the app's line from each device", entries)
+	}
+}

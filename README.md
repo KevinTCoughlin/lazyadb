@@ -39,10 +39,22 @@ Early. What works today:
 - **Scope toggle** — `a` flips between the whole fleet and just the selected
   device, without dropping the other tails.
 - **Filter, pause, clear** — substring filter across message and tag, pause to
-  read, clear to reset. Add `pid:3121` to the filter to keep one process's
-  lines (repeat it for an app with several processes); each line's tag shows
-  its PID, as logcat does. PIDs are per device, so pair it with `a` to scope
-  to one device.
+  read, clear to reset.
+- **Follow one app across the fleet** — add `pkg:com.example.app` to the
+  filter to keep that app's lines from every device at once. A PID can't do
+  this: it is a different number on each phone and changes when the app
+  restarts. lazyadb names each line's process as it arrives (from
+  ActivityManager's "Start proc" lines, and `ps` for anything already
+  running), so the filter follows a crash and relaunch with no gap and still
+  shows the lines of the process that died. It matches the app's own process
+  and its `:name` processes; end with `*` for a prefix
+  (`pkg:com.example.app*` also takes `com.example.app.debug`), and repeat the
+  token for several apps. Lines other processes log *about* the app, such as
+  ActivityManager's, are not the app's own; find those by text.
+- **Filter by PID** — `pid:3121` keeps one process's lines (repeat it for
+  several); each line's tag shows its PID, as logcat does. PIDs are per
+  device, so pair it with `a` to scope to one device. With `pkg:` tokens it
+  adds to them.
 - **Per-device mute** — `p` on a device in the device panel mutes it: its tail
   keeps running but its lines are dropped (not held back for later) until you
   press `p` again, and the panel marks it `[muted]`. For when one device is
@@ -140,7 +152,7 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 | `e` | cycle minimum level: all → warnings → errors |
 | `w` | open the wireless pairing panel (`enter` pairs/connects, `p` pairs with a QR code, `d` disconnects or forgets) |
 | `i` | install an APK across the current scope |
-| `/` | filter by substring (message or tag), plus `pid:N` tokens; `enter` applies, `esc` clears |
+| `/` | filter by substring (message or tag), plus `pkg:NAME` and `pid:N` tokens; `enter` applies, `esc` clears |
 | `p` | mute/unmute the selected device (device panel); pause the log (log panel) |
 | `space` | pause the log |
 | `c` | clear the buffer |

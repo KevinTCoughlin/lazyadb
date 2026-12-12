@@ -934,7 +934,7 @@ func (m Model) indexOf(serial string) int {
 func (m Model) statusBar() string {
 	switch m.mode {
 	case modeFilter:
-		return statusStyle.Render("/" + m.input.View() + "  pid:N for a process  enter: apply  esc: clear")
+		return statusStyle.Render("/" + m.input.View() + "  pkg:NAME or pid:N for a process  enter: apply  esc: clear")
 	case modeInstallPrompt:
 		scope := fmt.Sprintf("%d device(s)", len(m.installTargets()))
 		return statusStyle.Render("install apk → " + scope + ": " + m.input.View() + "  enter: run  esc: cancel")
