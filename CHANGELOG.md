@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/KevinTCoughlin/lazyadb/compare/v0.3.0...v0.3.1) (2026-12-12)
+
+
+### Fixed
+
+* stop terminal escape sequences in device output reaching the terminal ([#27](https://github.com/KevinTCoughlin/lazyadb/issues/27)) ([0119470](https://github.com/KevinTCoughlin/lazyadb/commit/01194706de7365873dd8880551c8d3eec403c5de))
+
 ## [0.3.0](https://github.com/KevinTCoughlin/lazyadb/compare/v0.2.0...v0.3.0) (2026-12-12)
 
 
