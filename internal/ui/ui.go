@@ -899,7 +899,9 @@ func (m Model) renderLine(line fleet.Line, width int) string {
 	col := deviceStyle(m.indexOf(line.Serial)).Render(fmt.Sprintf("%-10s", device))
 	level := levelStyle(line.Level).Render(string(levelRune(line.Level)))
 
-	text := line.Text
+	// A tab has no fixed width, so lipgloss counts it as zero columns and a
+	// row holding one would run past the panel edge.
+	text := strings.ReplaceAll(line.Text, "\t", "    ")
 	if line.Tag != "" {
 		// The PID is shown, as logcat does, because a pid: filter is no use
 		// if you can't see which number to filter on.

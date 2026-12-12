@@ -134,7 +134,7 @@ func (c *Client) Install(ctx context.Context, serial, apk string, opts InstallOp
 
 	cmd := exec.CommandContext(ctx, c.Binary, args...)
 	raw, err := cmd.CombinedOutput()
-	output := strings.TrimSpace(string(raw))
+	output := strings.TrimSpace(cleanOutput(string(raw)))
 	return output, installError(output, err)
 }
 
@@ -205,7 +205,7 @@ func (s *Stream) Scan(fn func(string)) error {
 	scanner := bufio.NewScanner(s.stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		fn(scanner.Text())
+		fn(cleanLine(scanner.Text()))
 	}
 	err := scanner.Err()
 	waitErr := s.cmd.Wait()
@@ -240,10 +240,10 @@ func (c *Client) output(ctx context.Context, args ...string) (string, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		if msg := strings.TrimSpace(cleanOutput(stderr.String())); msg != "" {
 			return "", fmt.Errorf("%w: %s", err, msg)
 		}
 		return "", err
 	}
-	return string(out), nil
+	return cleanOutput(string(out)), nil
 }
