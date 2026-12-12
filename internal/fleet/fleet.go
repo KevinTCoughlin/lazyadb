@@ -23,7 +23,12 @@ type Line struct {
 	// PID is the process that logged the line, or 0 when the line carried
 	// none. It is the device's PID: the same number on two devices is two
 	// unrelated processes.
-	PID  int
+	PID int
+	// Proc is the name of that process when the tail could resolve it: for
+	// an app, its package name, or "package:name" for a named process.
+	// Unlike PID it means the same thing on every device and survives the
+	// app restarting. Empty when unknown.
+	Proc string
 	Text string
 	At   time.Time
 }
@@ -34,6 +39,11 @@ type Line struct {
 // routinely, and replaying the whole ring buffer on every return floods the
 // merged view and evicts the other devices' recent lines from the log buffer.
 const firstAttachBacklog = 200
+
+// procScanTimeout bounds one process listing. The tail waits on it, so a
+// device whose shell stops answering holds its log for this long per attempt;
+// the process table spaces failed attempts out.
+const procScanTimeout = 3 * time.Second
 
 // Fleet owns one logcat tail per online device.
 type Fleet struct {
@@ -172,8 +182,16 @@ func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []s
 		_ = stream.Close()
 	}()
 
+	procs := newProcTable(func() (map[int]string, bool) {
+		scanCtx, cancel := context.WithTimeout(ctx, procScanTimeout)
+		defer cancel()
+		found, err := f.client.Processes(scanCtx, serial)
+		return found, err == nil
+	})
 	_ = stream.Scan(func(raw string) {
-		f.emit(parseLine(serial, raw))
+		line := parseLine(serial, raw)
+		procs.stamp(&line)
+		f.emit(line)
 	})
 }
 

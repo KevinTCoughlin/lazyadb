@@ -178,35 +178,82 @@ type Filter struct {
 	Text string
 	// MinLevel hides anything less severe. Zero keeps everything.
 	MinLevel byte
-	// PIDs limits to lines logged by any of these processes; empty keeps
-	// every process. A PID is only meaningful per device, so across the
-	// whole fleet this can also match unrelated processes elsewhere.
+	// PIDs limits to lines logged by any of these processes. A PID is only
+	// meaningful per device, so across the whole fleet this can also match
+	// unrelated processes elsewhere.
 	PIDs []int
+	// Pkgs limits to lines logged by any of these packages' processes, on
+	// every device at once: see matchPkg. A line the tail could not name a
+	// process for matches none of them.
+	//
+	// PIDs and Pkgs both pick processes, and a line passes when either one
+	// picks its process. Both empty keeps every process.
+	Pkgs []string
 }
 
 // ParseQuery splits what was typed at the filter prompt into the text
-// substring and any "pid:N" tokens, which may repeat (an app with a
-// ":remote" process has two). A token that is not a valid pid, such as
-// "pid:abc", is kept as ordinary text. When pid tokens are present the
-// remaining words are rejoined with single spaces.
+// substring and the process tokens, "pid:N" and "pkg:NAME". Either may
+// repeat (an app with a ":remote" process has two PIDs; two apps talking to
+// each other are two packages). A token with nothing usable after the colon,
+// such as "pid:abc" or "pkg:", is kept as ordinary text. When process tokens
+// are present the remaining words are rejoined with single spaces.
 func ParseQuery(query string) Filter {
 	var f Filter
 	var words []string
 	for _, word := range strings.Fields(query) {
-		if rest, ok := strings.CutPrefix(strings.ToLower(word), "pid:"); ok {
+		lower := strings.ToLower(word)
+		if rest, ok := strings.CutPrefix(lower, "pid:"); ok {
 			if pid, err := strconv.Atoi(rest); err == nil && pid > 0 {
 				f.PIDs = append(f.PIDs, pid)
 				continue
 			}
 		}
+		// The lowered form is kept: matching ignores case, as the text
+		// filter does.
+		if rest, ok := strings.CutPrefix(lower, "pkg:"); ok && rest != "" {
+			f.Pkgs = append(f.Pkgs, rest)
+			continue
+		}
 		words = append(words, word)
 	}
-	if len(f.PIDs) == 0 {
+	if len(f.PIDs) == 0 && len(f.Pkgs) == 0 {
 		f.Text = strings.TrimSpace(query)
 		return f
 	}
 	f.Text = strings.Join(words, " ")
 	return f
+}
+
+// matchPkg reports whether the process named proc belongs to the package a
+// "pkg:" token named. pattern must already be lower case.
+//
+// A package's processes are the one named after it and any the manifest
+// names relative to it, "package:name". A manifest can also give a process
+// an unrelated global name, and a debug or flavoured build usually changes
+// the package name itself; a trailing "*" turns the pattern into a prefix
+// for those ("com.example.app*" also matches "com.example.app.debug").
+func matchPkg(pattern, proc string) bool {
+	if proc == "" {
+		return false
+	}
+	proc = strings.ToLower(proc)
+	if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
+		return strings.HasPrefix(proc, prefix)
+	}
+	return proc == pattern || strings.HasPrefix(proc, pattern+":")
+}
+
+// matchesProcess applies the PIDs and Pkgs selectors.
+func (f Filter) matchesProcess(line fleet.Line) bool {
+	if len(f.PIDs) == 0 && len(f.Pkgs) == 0 {
+		return true
+	}
+	if slices.Contains(f.PIDs, line.PID) {
+		return true
+	}
+	return slices.ContainsFunc(f.Pkgs, func(pattern string) bool {
+		return matchPkg(pattern, line.Proc)
+	})
 }
 
 // Matches reports whether an entry survives the filter.
@@ -217,7 +264,7 @@ func (f Filter) Matches(e *Entry) bool {
 	if f.MinLevel != 0 && levelRank(e.Line.Level) < levelRank(f.MinLevel) {
 		return false
 	}
-	if len(f.PIDs) > 0 && !slices.Contains(f.PIDs, e.Line.PID) {
+	if !f.matchesProcess(e.Line) {
 		return false
 	}
 	if f.Text == "" {

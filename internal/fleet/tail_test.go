@@ -15,7 +15,8 @@ import (
 // logcatADB writes a fake adb whose device list is read from devicesFile and
 // whose logcat records its arguments in callsFile, prints one line, and then
 // either exits (when exitFile exists, standing in for a dropped device) or
-// keeps streaming until killed.
+// keeps streaming until killed. Its `shell ps` lists one process, the one the
+// logcat line comes from.
 func logcatADB(t *testing.T) (bin, devicesFile, callsFile, exitFile string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -32,6 +33,11 @@ if [ "$1" = "devices" ]; then
   exit 0
 fi
 shift 2
+if [ "$1" = "shell" ]; then
+  echo "PID NAME"
+  echo "1 com.example.fake"
+  exit 0
+fi
 echo "$*" >> "` + callsFile + `"
 echo "I/Fake( 1): hello"
 [ -e "` + exitFile + `" ] && exit 0
@@ -143,5 +149,24 @@ func TestTailThatEndsIsRestartedOnNextRefresh(t *testing.T) {
 	got := waitForCalls(t, calls, 2)
 	if want := "logcat -v brief -T 1"; got[1] != want {
 		t.Errorf("restarted tail = %q, want %q", got[1], want)
+	}
+}
+
+func TestTailStampsLinesWithTheirProcessName(t *testing.T) {
+	bin, devices, _, _ := logcatADB(t)
+	f := New(adb.New(bin), 64)
+	defer f.Close()
+
+	writeFile(t, devices, "a\tdevice\n")
+	if _, err := f.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case line := <-f.Lines():
+		if line.PID != 1 || line.Proc != "com.example.fake" {
+			t.Errorf("line = pid %d proc %q, want pid 1 proc %q", line.PID, line.Proc, "com.example.fake")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no line arrived")
 	}
 }
