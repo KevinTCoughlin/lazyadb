@@ -29,3 +29,11 @@ lint:
 
 # Everything CI runs.
 check: lint test
+
+# Run every fuzz target for `time` each (Go fuzzes one target at a time).
+fuzz time="30s":
+    for pkg in ./internal/adb ./internal/fleet ./internal/logbuf; do \
+        for t in $(go test "$pkg" -list '^Fuzz' | grep '^Fuzz'); do \
+            echo "== $pkg $t"; go test "$pkg" -run '^$' -fuzz "^$t\$" -fuzztime {{time}}; \
+        done; \
+    done
