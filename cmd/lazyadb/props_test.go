@@ -37,7 +37,7 @@ esac
 
 func TestRunPropsText(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if err := runProps(context.Background(), fleetADB(t), nil, &out, &errOut); err != nil {
+	if err := runProps(context.Background(), fleetADB(t), "", nil, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
@@ -58,7 +58,7 @@ func TestRunPropsText(t *testing.T) {
 func TestRunPropsSerialsAndJSON(t *testing.T) {
 	var out, errOut bytes.Buffer
 	args := []string{"emulator-5554", "missing", "-json", "-prefix", "ro.build.,ro.debug", "-all"}
-	if err := runProps(context.Background(), fleetADB(t), args, &out, &errOut); err != nil {
+	if err := runProps(context.Background(), fleetADB(t), "", args, &out, &errOut); err != nil {
 		t.Fatalf("%v\n%s", err, errOut.String())
 	}
 	var report struct {
@@ -87,7 +87,7 @@ func TestRunPropsSerialsAndJSON(t *testing.T) {
 
 func TestRunPropsFailsWhenNothingIsRead(t *testing.T) {
 	var out, errOut bytes.Buffer
-	err := runProps(context.Background(), fleetADB(t), []string{"ZY22"}, &out, &errOut)
+	err := runProps(context.Background(), fleetADB(t), "", []string{"ZY22"}, &out, &errOut)
 	if err == nil {
 		t.Fatal("runProps succeeded with no device read")
 	}
@@ -98,7 +98,7 @@ func TestRunPropsFailsWhenNothingIsRead(t *testing.T) {
 
 func TestRunPropsBadFlag(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if err := runProps(context.Background(), fleetADB(t), []string{"-nope"}, &out, &errOut); err != errUsage {
+	if err := runProps(context.Background(), fleetADB(t), "", []string{"-nope"}, &out, &errOut); err != errUsage {
 		t.Errorf("err = %v, want errUsage", err)
 	}
 	if !strings.Contains(errOut.String(), "usage: lazyadb") {

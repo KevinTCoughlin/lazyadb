@@ -102,6 +102,14 @@ Early. What works today:
   failed, and unreachable devices. The exit status is the command's own on
   every device, including ones too old for adb to pass it on. `-json` is for
   scripts.
+- **Device groups** — name a set of devices once and use it with `-g NAME`
+  on `props` and `shell`. A group lists serials, rules that pick devices by
+  what they are (`manufacturer=samsung transport=usb`), or both.
+  `lazyadb groups` shows what each group comes to on the devices attached
+  now, members that are not attached included, and `lazyadb groups save
+  NAME SERIAL...` saves a selection. A device on wifi is saved by its
+  `ro.serialno`, so the group still finds it after the port changes. See
+  [Device groups](#device-groups).
 
 Devices that are `offline` or `unauthorized` are listed with their state but
 not tailed.
@@ -158,6 +166,10 @@ lazyadb shell getprop ro.build.version.sdk          # run on every device
 lazyadb shell 'dumpsys battery | grep level'        # pipes run on the device
 lazyadb shell -s SERIAL,SERIAL -timeout 2m CMD      # just these devices
 lazyadb shell -json CMD                             # the report as JSON
+lazyadb groups                                      # list groups and their devices
+lazyadb groups save lab SERIAL SERIAL               # save a selection as a group
+lazyadb shell -g lab -g emus CMD                    # run on groups (with -s too)
+lazyadb props -g lab                                # getprop diff across a group
 ```
 
 `lazyadb props` on a fleet where one phone is not yet authorized and another
@@ -254,6 +266,115 @@ In the JSON, each device has its `outcome` (`ok`, `failed`, `unreachable`,
 and `stdout`/`stderr` with their text, byte count, and whether they were
 truncated; `groups` lists the devices with identical results.
 
+### Device groups
+
+Groups live in `groups.toml` in the lazyadb config directory, next to the
+remembered wireless devices: `$XDG_CONFIG_HOME/lazyadb/` (or
+`~/.config/lazyadb/`) on Linux, `~/Library/Application Support/lazyadb/`
+on macOS, `%AppData%\lazyadb\` on Windows. `-groups-file PATH` points
+elsewhere.
+
+```toml
+[groups.desk]
+description = "the USB hub"
+# 3A2B1CXXXXXX was attached as 192.168.1.40:41234
+serials = ["R5CT30XXXXX", "3A2B1CXXXXXX", "ZY22XXXXXX", "OLD9XXXXXX"]
+
+# Anything Google, plus every emulator.
+[groups.google]
+match = ["manufacturer=google", "transport=emulator"]
+
+[groups.debug]
+match = ["ro.build.type=userdebug"]
+
+[groups.a16s]
+match = ["model='SM-A16*' transport=usb"]
+```
+
+A device is in a group if its serial is listed or it matches **any one**
+of the `match` rules. Within a rule, every `KEY=VALUE` term must hold.
+
+- **Keys**: `transport` (`usb`, `wifi`, or `emulator`, read from the adb
+  serial), `model`, `manufacturer`, `serialno` (short for
+  `ro.product.model`, `ro.product.manufacturer`, `ro.serialno`), or any
+  property name with a dot in it.
+- **Values** ignore case. A trailing `*` matches any rest, so
+  `ro.debuggable=*` means "set at all". Quote a value with spaces in `'`
+  or `"`: `model='Pixel 8 Pro'`.
+- **Serials** match a device's adb serial, or failing that its
+  `ro.serialno`. A wifi device's adb serial is `host:port` (or an mDNS
+  name), and the port changes on every reconnect, so `groups save` stores
+  a wifi device's `ro.serialno` instead when it is attached, with a
+  comment saying which address it was. A wifi address saved while the
+  device is away is kept as given, with a warning. Rules and serials that
+  are not attached USB serials need each online device's properties, so
+  only then does lazyadb read `getprop` from them first.
+
+`lazyadb groups`:
+
+```
+groups in /home/me/.config/lazyadb/groups.toml
+
+a16s  1 device
+  match model=SM-A16* transport=usb
+  R5CT30XXXXX         device        SM_A166U1             by model=SM-A16* transport=usb
+
+debug  1 device
+  match ro.build.type=userdebug
+  emulator-5554       device        sdk_gphone64_arm64    by ro.build.type=userdebug
+
+desk  3 of 4 attached  (the USB hub)
+  R5CT30XXXXX         device        SM_A166U1
+  ZY22XXXXXX          unauthorized
+  192.168.1.40:41234  device        Pixel_8_Pro           via ro.serialno 3A2B1CXXXXXX
+  OLD9XXXXXX          not attached
+
+google  2 devices
+  match manufacturer=google
+  match transport=emulator
+  emulator-5554       device        sdk_gphone64_arm64    by manufacturer=google
+  192.168.1.40:41234  device        Pixel_8_Pro           by manufacturer=google
+```
+
+`lazyadb shell -g a16s,google getprop ro.build.version.sdk` then runs on
+the three devices those two groups come to:
+
+```
+  192.168.1.40:41234  exit 0   0.04s
+  R5CT30XXXXX         exit 0   0.07s
+  emulator-5554       exit 0   0.02s
+
+==> 192.168.1.40:41234, R5CT30XXXXX (exit 0) <==
+36
+
+==> emulator-5554 (exit 0) <==
+35
+
+3 ok, 0 failed, 0 unreachable (3 devices, 0.07s)
+```
+
+How groups behave at the edges:
+
+- `-g` is repeatable and takes commas; groups and `-s` serials add up, and
+  a device in several of them runs once. A listed serial that is not
+  attached is reported as `not attached`, as with `-s`.
+- An unknown group name fails before anything runs, listing the groups
+  there are. A group with no members, or one that matches nothing attached,
+  is noted on stderr; the run fails only if nothing at all is selected.
+- A malformed file is an error with its `file:line`, for TOML mistakes and
+  for unknown keys or bad rules alike, so a typo never quietly selects the
+  wrong devices. lazyadb never rewrites a file it cannot parse.
+- `groups save` appends a new `[groups.NAME]` table and never re-encodes
+  the file, so comments and layout stay. An existing group needs
+  `-replace`, which rewrites only that group's `serials` line. Every edit
+  is parsed back and compared before it is written; one that would change
+  anything else is refused with a request to edit by hand. The write goes
+  through a temporary file and a rename, keeps the file's permissions
+  (a new file is `0600`), follows a symlink to the real file, and gives up
+  if the file changed while saving.
+- The TUI does not use groups yet: it has one selected device and a
+  fleet/device scope (`a`), not a multi-select.
+
 `-mouse` is off by default because once a program takes the mouse, most
 terminals need a modifier (often `shift`) held to drag-select and copy text.
 
@@ -284,6 +405,7 @@ internal/fleet     device set + one logcat tail per device, merged into one chan
 internal/known     remembered wireless devices, persisted as JSON
 internal/propdiff  getprop comparison across devices, as text or JSON
 internal/collate   per-device report of one shell command, as text or JSON
+internal/groups    device groups: the groups.toml file, match rules, saving
 internal/logbuf    merged log buffer: trace folding, filtering, level
 internal/ui        Bubble Tea front end
 ```
@@ -301,7 +423,6 @@ their keep, because they are genuinely awkward to do in a shell loop. Fan-out
 writes are convenient, but `for s in $(adb devices ...)` is a real competitor
 there, so the per-device *reporting* is what matters, not the fan-out itself.
 
-- device groups and saved selections
 - MCP server so an agent can drive the fleet
 
 ## License
