@@ -380,8 +380,10 @@ How groups behave at the edges:
   is parsed back and compared before it is written; one that would change
   anything else is refused with a request to edit by hand. The write goes
   through a temporary file and a rename, keeps the file's permissions
-  (a new file is `0600`), follows a symlink to the real file, and gives up
-  if the file changed while saving.
+  (a new file is `0600`), follows a symlink to the real file (creating it
+  if the link points nowhere yet), and gives up if the file changed while
+  saving. Saves take turns through a `groups.toml.lock` file beside it,
+  there only while one is saving, so parallel saves all land.
 - The TUI does not use groups yet: it has one selected device and a
   fleet/device scope (`a`), not a multi-select.
 
