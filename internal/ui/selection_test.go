@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
@@ -55,5 +56,32 @@ func TestSelectionClampsWhenSelectedDeviceLeaves(t *testing.T) {
 	m = update(m, devicesMsg{})
 	if m.selected != 0 {
 		t.Errorf("with no devices selected = %d, want 0", m.selected)
+	}
+}
+
+// A failed `adb devices` (the server restarting, another adb killing it) says
+// nothing about which devices are attached: the fleet keeps tailing them. The
+// panel must keep them too, and the selection with them, or the next good
+// refresh lands the scoped log and install on the first device instead.
+func TestRefreshErrorKeepsDevicesAndSelection(t *testing.T) {
+	m := modelWithLines(t, 0)
+	m = update(m, devices("a", "b", "c"))
+	m = press(m, "j")
+	m = press(m, "j") // select "c"
+
+	m = update(m, devicesMsg{err: errors.New("adb devices: exit status 1")})
+	if m.err == nil {
+		t.Error("the refresh error is not shown")
+	}
+	if len(m.devices) != 3 {
+		t.Fatalf("after a failed refresh %d devices listed, want 3", len(m.devices))
+	}
+
+	m = update(m, devices("a", "b", "c"))
+	if got := m.devices[m.selected].Serial; got != "c" {
+		t.Errorf("after recovering, selected = %q, want c", got)
+	}
+	if m.err != nil {
+		t.Errorf("a good refresh left the error on screen: %v", m.err)
 	}
 }
