@@ -110,6 +110,14 @@ Early. What works today:
   NAME SERIAL...` saves a selection. A device on wifi is saved by its
   `ro.serialno`, so the group still finds it after the port changes. See
   [Device groups](#device-groups).
+- **MCP server** — `lazyadb mcp` serves the fleet to an agent (Claude Code,
+  Claude Desktop, or any [Model Context
+  Protocol](https://modelcontextprotocol.io) client) over stdio: device and
+  group listings, getprop, the props diff, and a logcat snapshot, with the
+  same `serials`/`groups` selection and per-device reporting as the CLI.
+  Running commands on devices is off unless the server is started with
+  `-allow-shell`, and even then the agent has to name the devices. See
+  [MCP server](#mcp-server).
 
 Devices that are `offline` or `unauthorized` are listed with their state but
 not tailed.
@@ -170,6 +178,8 @@ lazyadb groups                                      # list groups and their devi
 lazyadb groups save lab SERIAL SERIAL               # save a selection as a group
 lazyadb shell -g lab -g emus CMD                    # run on groups (with -s too)
 lazyadb props -g lab                                # getprop diff across a group
+lazyadb mcp                                         # MCP server on stdio, read-only tools
+lazyadb mcp -allow-shell                            # ... plus run_shell on named devices
 ```
 
 `lazyadb props` on a fleet where one phone is not yet authorized and another
@@ -396,18 +406,111 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 | `r` | rescan for devices now |
 | `q` | quit |
 
+### MCP server
+
+`lazyadb mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
+server on stdin and stdout, built on the official
+[`modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk).
+The client starts it as a subprocess; you do not run it yourself. Global
+flags go before `mcp`, as with the other commands.
+
+Claude Code, for every project (drop `--scope user` for just this one):
+
+```bash
+claude mcp add --scope user lazyadb -- lazyadb mcp
+```
+
+Or check it into a project as `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "lazyadb": {
+      "command": "lazyadb",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Claude Desktop uses the same `mcpServers` shape in
+`claude_desktop_config.json`: in `~/.config/Claude/` on Linux,
+`~/Library/Application Support/Claude/` on macOS, and `%APPDATA%\Claude\`
+on Windows. It does not start from your shell, so it may not have your
+`PATH`: give absolute paths to both lazyadb and adb, then quit and relaunch
+it.
+
+```json
+{
+  "mcpServers": {
+    "lazyadb": {
+      "command": "/absolute/path/to/lazyadb",
+      "args": ["-adb", "/absolute/path/to/platform-tools/adb", "mcp"]
+    }
+  }
+}
+```
+
+To let the agent run commands on devices, add `-allow-shell` after `mcp`
+(`"args": ["mcp", "-allow-shell"]`, or `-- lazyadb mcp -allow-shell` for
+`claude mcp add`).
+
+| Tool | What it does | Arguments |
+| --- | --- | --- |
+| `list_devices` | every device adb knows: serial, state, transport (`usb`, `wifi`, `emulator`), model | none |
+| `list_groups` | the groups in `groups.toml` and what each comes to now: members, why each is in, serials not attached | `groups` |
+| `get_props` | getprop from each device | selection, `names`, `prefixes`, `timeout_seconds` |
+| `diff_props` | the `lazyadb props -json` report | selection, `prefixes`, `all`, `timeout_seconds` |
+| `read_logcat` | the newest log entries of each device, once (`logcat -d`), with traces folded and processes named | selection, `lines`, `filter`, `min_level`, `timeout_seconds` |
+| `run_shell` | the `lazyadb shell -json` report; **only with `-allow-shell`** | selection (required), `command`, `timeout_seconds`, `max_output_bytes` |
+
+The selection is `serials` and `groups`, lists that add up as `-s` and `-g`
+do; an item may hold commas. Naming neither selects every attached device,
+except for `run_shell`. `read_logcat`'s `filter` is the TUI's: text,
+`pkg:NAME`, and `pid:N`. Its `lines` is passed to `logcat -t` (200 by
+default, at most 2000), and `min_level` is `V`, `D`, `I`, `W`, `E`, or `F`.
+
+Every answer is JSON, in the shapes of the `-json` output where there is
+one, plus `notes` for what the CLI would print on stderr (an empty group, a
+device that could not be matched against a rule). As on the command line,
+one device that is unauthorized, offline, not attached, or failing does not
+fail the call: its entry says why, and the rest still answer. A call fails
+as a whole, with the reason as text, only when it cannot run at all: adb
+missing, an unknown group, a bad argument, or nothing selected.
+
+Safety:
+
+- **Read-only by default.** Without `-allow-shell` the server cannot change
+  anything on a device: there is no shell, install, reboot, or write tool.
+- **`-allow-shell` is the whole gate.** `run_shell` runs any command the
+  agent writes, which includes `reboot`, `pm uninstall`, and `rm`. Its
+  description says so, and it is marked destructive for clients that ask
+  before such calls. It needs `serials` or `groups` and never runs on every
+  device by default, but an agent that lists the serials can name them all.
+- **Bounded.** Every fan-out has a per-device timeout (`get_props`,
+  `diff_props`, and `read_logcat` 15 seconds, `run_shell` 30, as on the
+  command line; at most 10 minutes, and never unbounded). `run_shell` keeps
+  64 KiB of stdout and of stderr per device unless asked for more, up
+  to 1 MiB, and sends nothing on stdin.
+- **What the tools return goes to the agent's model.** Logs and properties
+  can hold account names, locations, and other personal data.
+- stdout carries only the protocol; lazyadb's own messages go to stderr,
+  which MCP clients keep in their logs.
+
 ## Architecture
 
 ```
-cmd/lazyadb        entrypoint and flags
-internal/adb       thin wrapper around the adb binary; no fleet state
-internal/fleet     device set + one logcat tail per device, merged into one channel
-internal/known     remembered wireless devices, persisted as JSON
-internal/propdiff  getprop comparison across devices, as text or JSON
-internal/collate   per-device report of one shell command, as text or JSON
-internal/groups    device groups: the groups.toml file, match rules, saving
-internal/logbuf    merged log buffer: trace folding, filtering, level
-internal/ui        Bubble Tea front end
+cmd/lazyadb         entrypoint and flags
+internal/adb        thin wrapper around the adb binary; no fleet state
+internal/fleet      device set + one logcat tail per device, merged into one channel
+internal/known      remembered wireless devices, persisted as JSON
+internal/propdiff   getprop comparison across devices, as text or JSON
+internal/collate    per-device report of one shell command, as text or JSON
+internal/groups     device groups: the groups.toml file, match rules, saving
+internal/selection  the devices a command runs on, from serials and groups
+internal/mcp        MCP server: the fan-outs as tools for an agent
+internal/logbuf     merged log buffer: trace folding, filtering, level
+internal/ui         Bubble Tea front end
 ```
 
 `internal/adb` deliberately knows nothing about the fleet, so it stays easy to
@@ -422,8 +525,6 @@ Honest framing: merged logcat and wireless pairing are the parts that earn
 their keep, because they are genuinely awkward to do in a shell loop. Fan-out
 writes are convenient, but `for s in $(adb devices ...)` is a real competitor
 there, so the per-device *reporting* is what matters, not the fan-out itself.
-
-- MCP server so an agent can drive the fleet
 
 ## License
 

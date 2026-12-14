@@ -183,7 +183,7 @@ type diffPropsArgs struct {
 // logcatArgs are read_logcat's arguments.
 type logcatArgs struct {
 	selectArgs
-	Lines          int     `json:"lines,omitempty" jsonschema:"how many of the newest lines to read from each device before filtering (default 200, max 2000)"`
+	Lines          int     `json:"lines,omitempty" jsonschema:"how many of the newest log entries to read from each device, before filtering (logcat -t; default 200, max 2000); an entry with line breaks prints as several lines"`
 	Filter         string  `json:"filter,omitempty" jsonschema:"keep entries containing this text (in the message, tag, or a stack frame); pkg:NAME keeps an app's processes and pid:N one process, as in the TUI's filter"`
 	MinLevel       string  `json:"min_level,omitempty" jsonschema:"hide entries less severe than this: V, D, I, W, E, or F"`
 	TimeoutSeconds float64 `json:"timeout_seconds,omitempty" jsonschema:"give up on a device after this long (default 15, max 600)"`
