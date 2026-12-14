@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -277,23 +279,32 @@ func tomlList(items []string) string {
 // SaveGroup writes group name, with serials, to the groups file at path
 // (see Edit). The file is replaced atomically, through a temporary file in
 // its own directory, keeping its permissions; when path is a symlink, the
-// file it points to is the one replaced. A file that does not parse is
-// never touched. notes become comment lines above the serials.
+// file it points to is the one replaced, or created if it does not exist
+// yet. A file that does not parse is never touched. notes become comment
+// lines above the serials.
+//
+// Saves are serialized by a lock file beside the groups file (see lock), so
+// two lazyadb processes saving at once each add their group rather than
+// one silently replacing the other's.
 func SaveGroup(path, name string, serials, notes []string, replace bool) error {
-	target := path
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		target = resolved
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	target, err := resolveLink(path)
+	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	unlock, err := lock(target)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	data, err := os.ReadFile(target)
 	mode := fs.FileMode(0o600)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		data = nil
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
 	case err != nil:
 		return fmt.Errorf("read groups file: %w", err)
 	default:
@@ -331,7 +342,8 @@ func SaveGroup(path, name string, serials, notes []string, replace bool) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	// Someone else may have saved in the meantime; never overwrite that.
+	// Something that does not take the lock, such as an editor, may have
+	// saved in the meantime; never overwrite that.
 	now, err := os.ReadFile(target)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -340,4 +352,65 @@ func SaveGroup(path, name string, serials, notes []string, replace bool) error {
 		return fmt.Errorf("%s changed while saving; nothing was written, try again", path)
 	}
 	return os.Rename(tmp.Name(), target)
+}
+
+// maxLinks bounds how many symlinks resolveLink follows, as the kernel does.
+const maxLinks = 40
+
+// resolveLink is the file path names once symlinks are followed: the file
+// to read and replace. A symlink whose target does not exist yet resolves
+// to that target, so the first save creates the file the link points to
+// rather than replacing the link with a file of its own.
+func resolveLink(path string) (string, error) {
+	target := path
+	for range maxLinks {
+		resolved, err := filepath.EvalSymlinks(target)
+		if err == nil {
+			return resolved, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		dest, err := os.Readlink(target)
+		if err != nil {
+			// Not a link: a file (or directory) that does not exist yet.
+			return target, nil
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(target), dest)
+		}
+		target = dest
+	}
+	return "", fmt.Errorf("%s: too many levels of symbolic links", path)
+}
+
+// lockWait is how long a save waits for another one to finish.
+const lockWait = 5 * time.Second
+
+// lock takes the save lock for the groups file at target: target+".lock",
+// which only one process at a time can create. A save holds it for a few
+// milliseconds, so one that is still there after lockWait was most likely
+// left by a process that died while saving, and is reported rather than
+// taken over. The returned function releases the lock.
+func lock(target string) (func(), error) {
+	path := target + ".lock"
+	deadline := time.Now().Add(lockWait)
+	for {
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			_ = f.Close()
+			return func() { _ = os.Remove(path) }, nil
+		}
+		// Windows refuses to create a file another process is still
+		// deleting with "access denied", so that is a busy lock too.
+		busy := errors.Is(err, fs.ErrExist) || (runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission))
+		if !busy {
+			return nil, err
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("another save to %s is still in progress after %s (lock file %s); if none is, delete the lock file and try again",
+				target, lockWait, path)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

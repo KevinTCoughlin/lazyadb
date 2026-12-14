@@ -1,11 +1,13 @@
 package groups
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -236,5 +238,91 @@ func TestSaveGroupReadOnlyDir(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != sample {
 		t.Errorf("file changed")
+	}
+}
+
+// Saves made at the same moment, as from a script that saves several
+// groups in parallel, each either land or fail: none reports success and
+// is then overwritten by another.
+func TestSaveGroupConcurrentSavesAllLand(t *testing.T) {
+	for round := range 20 {
+		path := filepath.Join(t.TempDir(), "groups.toml")
+		if round%2 == 1 {
+			if err := os.WriteFile(path, []byte(sample), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const savers = 8
+		errs := make([]error, savers)
+		var wg sync.WaitGroup
+		for i := range savers {
+			wg.Go(func() {
+				errs[i] = SaveGroup(path, fmt.Sprintf("g%d", i), []string{"X"}, nil, false)
+			})
+		}
+		wg.Wait()
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, err := range errs {
+			name := fmt.Sprintf("g%d", i)
+			if _, saved := cfg.Groups[name]; err == nil && !saved {
+				t.Fatalf("round %d: saving %s reported success, but the file lacks it:\n%s", round, name, mustRead(t, path))
+			}
+		}
+		entries, _ := os.ReadDir(filepath.Dir(path))
+		if len(entries) != 1 {
+			t.Fatalf("round %d: files left beside the groups file: %v", round, entries)
+		}
+	}
+}
+
+// A symlink to a groups file that does not exist yet, as a dotfiles
+// manager may set up, is kept: the first save creates the file it points
+// to.
+func TestSaveGroupThroughDanglingSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks")
+	}
+	dir := t.TempDir()
+	real := filepath.Join(dir, "dotfiles", "groups.toml")
+	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "groups.toml")
+	if err := os.Symlink(filepath.Join("dotfiles", "groups.toml"), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveGroup(link, "lab", []string{"A1"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the symlink was replaced: %v, %v", fi, err)
+	}
+	if data := mustRead(t, real); !strings.Contains(data, "[groups.lab]") {
+		t.Errorf("the link's target was not written:\n%s", data)
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// A file that starts with a byte order mark can still have its first
+// group's serials replaced.
+func TestEditReplaceAfterByteOrderMark(t *testing.T) {
+	data := "\ufeff[groups.lab]\nserials = [\"OLD\"]\n"
+	out, err := Edit("g.toml", []byte(data), "lab", []string{"NEW"}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\ufeff[groups.lab]\nserials = [\"NEW\"]\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
 	}
 }

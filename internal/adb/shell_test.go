@@ -151,6 +151,9 @@ func TestShell(t *testing.T) {
 		{"no final newline", "v2", "printf hi", 0, "hi", ""},
 		{"command not found", "v2", "no-such-command-xyz", 127, "", ""},
 		{"stdin is not forwarded", "v2", "cat; echo done", 0, "done\n", ""},
+		// The leading -n is a command that is not found, as with adb
+		// shell, not an option that stops the inner sh from running at all.
+		{"a command that starts with a dash", "v2", "-n; echo ran", 0, "ran\n", ""},
 		{"pty device: CRLF and merged stderr", "pty", "echo a; echo b >&2; exit 4", 4, "a\nb\n", ""},
 	}
 	for _, tt := range tests {

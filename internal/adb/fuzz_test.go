@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -333,6 +335,46 @@ func FuzzShellCapture(f *testing.F) {
 		}
 		if strings.ContainsFunc(o.Text, func(r rune) bool { return r < 0x20 && r != '\n' && r != '\t' }) {
 			t.Fatalf("control character in %q", o.Text)
+		}
+	})
+}
+
+// FuzzShellWrapper runs Shell's wrapper line with the host's sh, around a
+// command that prints any text given to it as a quoted argument, so the
+// text goes through both layers of quoting (the argument's, and the
+// command's inside the wrapper). The text must come back byte for byte,
+// followed by the marker with status 0: no quote, backslash, $, newline or
+// "-" in it can end a quote early, run as code, or disturb the marker.
+func FuzzShellWrapper(f *testing.F) {
+	if runtime.GOOS == "windows" {
+		f.Skip("needs a POSIX sh")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		f.Skip("no sh")
+	}
+	for _, seed := range []string{
+		"", "hi", "it's", `'\''`, `"$HOME" $(id) ` + "`id`", "-x", "--", "a\nb\r\n", "\\", "'", "''", "%s %%",
+		testMarker + "0\n",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		if strings.IndexByte(text, 0) >= 0 {
+			t.Skip("an argument cannot hold NUL")
+		}
+		command := "printf '%s' " + shellQuote(text)
+		marker := shellMarker(newNonce())
+		cmd := exec.Command(sh, "-c", wrapCommand(command, marker))
+		cmd.Dir = t.TempDir()
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("sh failed on %q: %v", text, err)
+		}
+		at, code, ok := parseExitMarker(out, marker)
+		if !ok || code != 0 || string(out[:at]) != text {
+			t.Fatalf("text %q came back as %q (status %d, marker found %v)", text, out, code, ok)
 		}
 	})
 }

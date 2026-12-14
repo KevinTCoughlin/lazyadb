@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -62,6 +63,13 @@ func buildInfo() (v, c, d string) {
 	}
 	return v, c, d
 }
+
+// stopSignals end a subcommand by cancelling its context, which kills the
+// adb processes it started. Without that, a run ended by SIGTERM (a timeout
+// wrapper, a cancelled CI job, an MCP client shutting its server down) or
+// SIGHUP (a closed terminal) would leave its adb children running, and the
+// commands they carry still running on the devices.
+var stopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 
 // errUsage reports bad command-line arguments that the flag package has
 // already explained, so main exits without printing them again.
@@ -122,7 +130,7 @@ func run() error {
 
 	client := adb.New(*binary)
 	if flag.NArg() > 0 {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
 		defer stop()
 		groupsPath := *groupsFile
 		if groupsPath == "" {
