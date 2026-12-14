@@ -159,6 +159,44 @@ func (t *tools) pick(ctx context.Context, sel selection.Selection) ([]adb.Device
 	return picked, notes, nil
 }
 
+// groupsArgs are list_groups' arguments.
+type groupsArgs struct {
+	Groups []string `json:"groups,omitempty" jsonschema:"only these groups (default: every group in the file)"`
+}
+
+// getPropsArgs are get_props' arguments.
+type getPropsArgs struct {
+	selectArgs
+	Names          []string `json:"names,omitempty" jsonschema:"exact property names to return, e.g. ro.build.version.sdk"`
+	Prefixes       []string `json:"prefixes,omitempty" jsonschema:"return properties starting with any of these, e.g. ro.build. (with neither names nor prefixes every property is returned, which is about a thousand per device)"`
+	TimeoutSeconds float64  `json:"timeout_seconds,omitempty" jsonschema:"give up on a device after this long (default 15, max 600)"`
+}
+
+// diffPropsArgs are diff_props' arguments.
+type diffPropsArgs struct {
+	selectArgs
+	Prefixes       []string `json:"prefixes,omitempty" jsonschema:"only properties starting with any of these, e.g. ro.build."`
+	All            bool     `json:"all,omitempty" jsonschema:"also list properties every device agrees on"`
+	TimeoutSeconds float64  `json:"timeout_seconds,omitempty" jsonschema:"give up on a device after this long (default 15, max 600)"`
+}
+
+// logcatArgs are read_logcat's arguments.
+type logcatArgs struct {
+	selectArgs
+	Lines          int     `json:"lines,omitempty" jsonschema:"how many of the newest lines to read from each device before filtering (default 200, max 2000)"`
+	Filter         string  `json:"filter,omitempty" jsonschema:"keep entries containing this text (in the message, tag, or a stack frame); pkg:NAME keeps an app's processes and pid:N one process, as in the TUI's filter"`
+	MinLevel       string  `json:"min_level,omitempty" jsonschema:"hide entries less severe than this: V, D, I, W, E, or F"`
+	TimeoutSeconds float64 `json:"timeout_seconds,omitempty" jsonschema:"give up on a device after this long (default 15, max 600)"`
+}
+
+// shellArgs are run_shell's arguments.
+type shellArgs struct {
+	selectArgs
+	Command        string  `json:"command" jsonschema:"one command line for the device's sh, as adb shell takes it; pipes and redirections run on the device"`
+	TimeoutSeconds float64 `json:"timeout_seconds,omitempty" jsonschema:"give up on a device whose command has not finished after this long (default 30, max 600)"`
+	MaxOutputBytes int     `json:"max_output_bytes,omitempty" jsonschema:"keep at most this many bytes of stdout, and of stderr, per device (default 65536, max 1048576); the rest is counted"`
+}
+
 // deviceJSON is one device as list_devices shows it.
 type deviceJSON struct {
 	Serial      string `json:"serial"`
@@ -261,9 +299,6 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 		return toolJSONResult(map[string]any{"devices": out})
 	})
 
-	type groupsArgs struct {
-		Groups []string `json:"groups,omitempty" jsonschema:"only these groups (default: every group in the file)"`
-	}
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "list_groups",
 		Description: "List the device groups in the user's groups.toml and what each comes to on the devices " +
@@ -319,12 +354,6 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 		return toolJSONResult(out)
 	})
 
-	type getPropsArgs struct {
-		selectArgs
-		Names          []string `json:"names,omitempty" jsonschema:"exact property names to return, e.g. ro.build.version.sdk"`
-		Prefixes       []string `json:"prefixes,omitempty" jsonschema:"return properties starting with any of these, e.g. ro.build. (with neither names nor prefixes every property is returned, which is about a thousand per device)"`
-		TimeoutSeconds float64  `json:"timeout_seconds,omitempty" jsonschema:"give up on a device after this long (default 15, max 600)"`
-	}
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "get_props",
 		Description: "Read system properties (getprop) from the selected devices in parallel. A property a " +
@@ -353,12 +382,6 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 		return toolJSONResult(withNotes(map[string]any{"devices": out}, notes))
 	})
 
-	type diffPropsArgs struct {
-		selectArgs
-		Prefixes       []string `json:"prefixes,omitempty" jsonschema:"only properties starting with any of these, e.g. ro.build."`
-		All            bool     `json:"all,omitempty" jsonschema:"also list properties every device agrees on"`
-		TimeoutSeconds float64  `json:"timeout_seconds,omitempty" jsonschema:"give up on a device after this long (default 15, max 600)"`
-	}
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "diff_props",
 		Description: "Compare getprop across the selected devices, as `lazyadb props -json` does: a curated set " +
@@ -382,13 +405,6 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 		return toolJSONResult(propsReport{Report: report, Notes: notes})
 	})
 
-	type logcatArgs struct {
-		selectArgs
-		Lines          int     `json:"lines,omitempty" jsonschema:"how many of the newest lines to read from each device before filtering (default 200, max 2000)"`
-		Filter         string  `json:"filter,omitempty" jsonschema:"keep entries containing this text (in the message, tag, or a stack frame); pkg:NAME keeps an app's processes and pid:N one process, as in the TUI's filter"`
-		MinLevel       string  `json:"min_level,omitempty" jsonschema:"hide entries less severe than this: V, D, I, W, E, or F"`
-		TimeoutSeconds float64 `json:"timeout_seconds,omitempty" jsonschema:"give up on a device after this long (default 15, max 600)"`
-	}
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "read_logcat",
 		Description: "Read the newest lines of each selected device's log (logcat -d), once; it does not follow " +
@@ -470,12 +486,6 @@ func newLogEntry(e *logbuf.Entry) logEntry {
 // from one that can read their logs, so it is opt-in, and even then the
 // devices must be named.
 func registerShellTool(s *sdk.Server, t *tools) {
-	type shellArgs struct {
-		selectArgs
-		Command        string  `json:"command" jsonschema:"one command line for the device's sh, as adb shell takes it; pipes and redirections run on the device"`
-		TimeoutSeconds float64 `json:"timeout_seconds,omitempty" jsonschema:"give up on a device whose command has not finished after this long (default 30, max 600)"`
-		MaxOutputBytes int     `json:"max_output_bytes,omitempty" jsonschema:"keep at most this many bytes of stdout, and of stderr, per device (default 65536, max 1048576); the rest is counted"`
-	}
 	destructive := true
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "run_shell",

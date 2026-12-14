@@ -81,3 +81,39 @@ func FuzzParseStartProc(f *testing.F) {
 		}
 	})
 }
+
+func FuzzParseStampedLine(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"12-14 10:00:00.123 E/Tag( 42): boom",
+		"12-14 10:00:00 I/Tag: no millis",
+		"12-14 10:00:00.123   W/Tag(1): extra spaces",
+		"12-14 10:00:00.123",
+		"12-14 10:00:00.123 ",
+		"99-99 99:99:99.999999 X/odd",
+		"I/Tag( 7): brief",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		line := parseStampedLine("serial", raw)
+		if line.Stamp == "" {
+			// Without a stamp it is exactly a brief line.
+			want := parseLine("serial", raw)
+			want.At = line.At
+			if line != want {
+				t.Fatalf("unstamped %q = %+v, want %+v", raw, line, want)
+			}
+			return
+		}
+		if !strings.HasPrefix(raw, line.Stamp) {
+			t.Fatalf("stamp %q is not the head of %q", line.Stamp, raw)
+		}
+		if strings.ContainsAny(line.Stamp, "\n\t") || len(line.Stamp) < len("01-01 00:00:00") {
+			t.Fatalf("stamp %q", line.Stamp)
+		}
+		if !strings.HasSuffix(raw, line.Text) {
+			t.Fatalf("text %q is not the tail of %q", line.Text, raw)
+		}
+	})
+}
