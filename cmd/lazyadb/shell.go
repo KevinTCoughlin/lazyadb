@@ -43,7 +43,7 @@ func runShell(ctx context.Context, client *adb.Client, groupsPath string, args [
 	asJSON := fs.Bool("json", false, "write the report as JSON")
 	timeout := fs.Duration("timeout", 30*time.Second, "give up on a device whose command has not finished after this long (0 for never)")
 	maxOutput := fs.Int("max-output", adb.DefaultMaxOutput, "keep at most this many `bytes` of stdout, and of stderr, per device")
-	var sel selection
+	var sel selectFlags
 	sel.addFlags(fs, "run on")
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(fs.Output(), shellUsage)

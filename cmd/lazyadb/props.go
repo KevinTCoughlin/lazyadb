@@ -42,7 +42,7 @@ func runProps(ctx context.Context, client *adb.Client, groupsPath string, args [
 		}
 		return nil
 	})
-	var sel selection
+	var sel selectFlags
 	sel.addFlags(fs, "read")
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(fs.Output(), propsUsage)
@@ -98,37 +98,9 @@ func runProps(ctx context.Context, client *adb.Client, groupsPath string, args [
 }
 
 // noDevices explains an empty selection.
-func noDevices(sel selection) string {
+func noDevices(sel selectFlags) string {
 	if len(sel.groups) > 0 {
 		return "the groups selected no devices"
 	}
 	return "no devices attached"
-}
-
-// selectDevices keeps the devices named by serial. A
-// serial adb does not list is kept as a device in the "not attached" state,
-// so the report says so rather than silently leaving it out. With no
-// serials, every device is selected.
-func selectDevices(devices []adb.Device, serials []string) []adb.Device {
-	if len(serials) == 0 {
-		return devices
-	}
-	bySerial := make(map[string]adb.Device, len(devices))
-	for _, d := range devices {
-		bySerial[d.Serial] = d
-	}
-	var selected []adb.Device
-	seen := make(map[string]bool, len(serials))
-	for _, serial := range serials {
-		if seen[serial] {
-			continue
-		}
-		seen[serial] = true
-		d, ok := bySerial[serial]
-		if !ok {
-			d = adb.Device{Serial: serial, State: "not attached"}
-		}
-		selected = append(selected, d)
-	}
-	return selected
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -196,6 +197,24 @@ func (c *Client) Logcat(ctx context.Context, serial string, extra ...string) (*S
 		return nil, fmt.Errorf("adb -s %s logcat: %w", serial, err)
 	}
 	return &Stream{cmd: cmd, stdout: stdout}, nil
+}
+
+// LogcatDump returns the newest lines of serial's log and exits, rather
+// than following it: `adb logcat -d -t LINES -v time`. Each line carries
+// the device's own timestamp ahead of logcat's "brief" form. Unlike a
+// Logcat stream, a device adb cannot reach is an error with adb's reason.
+func (c *Client) LogcatDump(ctx context.Context, serial string, lines int) ([]string, error) {
+	out, err := c.output(ctx, "-s", serial, "logcat", "-d", "-t", strconv.Itoa(max(lines, 1)), "-v", "time")
+	if err != nil {
+		return nil, fmt.Errorf("adb -s %s logcat -d: %w", serial, err)
+	}
+	var kept []string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimRight(line, "\r"); line != "" {
+			kept = append(kept, line)
+		}
+	}
+	return kept, nil
 }
 
 // Scan calls fn for every line until the stream ends or is closed. It returns
