@@ -17,7 +17,7 @@ import (
 const shellUsage = `usage: lazyadb [global flags] shell [flags] [--] COMMAND [ARG ...]
 
 Run one shell command on every attached device (or the serials given with
--s) at once, then report per device: exit status, time, and output. Devices
+-s, and the devices of the groups given with -g) at once, then report per device: exit status, time, and output. Devices
 whose output is identical are shown once, under the list of those devices.
 The words of COMMAND are joined with spaces and run by the device's sh, as
 'adb shell' does, so quote pipes and redirections to keep them from your own
@@ -37,21 +37,14 @@ Flags:
 
 // runShell is the shell subcommand: one command fanned out across the
 // fleet, reported per device.
-func runShell(ctx context.Context, client *adb.Client, args []string, stdout, stderr io.Writer) error {
+func runShell(ctx context.Context, client *adb.Client, groupsPath string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("shell", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "write the report as JSON")
 	timeout := fs.Duration("timeout", 30*time.Second, "give up on a device whose command has not finished after this long (0 for never)")
 	maxOutput := fs.Int("max-output", adb.DefaultMaxOutput, "keep at most this many `bytes` of stdout, and of stderr, per device")
-	var serials []string
-	fs.Func("s", "run only on `SERIAL` (repeatable, or comma-separated)", func(value string) error {
-		for _, s := range strings.Split(value, ",") {
-			if s = strings.TrimSpace(s); s != "" {
-				serials = append(serials, s)
-			}
-		}
-		return nil
-	})
+	var sel selection
+	sel.addFlags(fs, "run on")
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(fs.Output(), shellUsage)
 		fs.PrintDefaults()
@@ -81,9 +74,12 @@ func runShell(ctx context.Context, client *adb.Client, args []string, stdout, st
 	if err != nil {
 		return err
 	}
-	devices = selectDevices(devices, serials)
+	devices, err = sel.pick(ctx, client, groupsPath, devices, stderr)
+	if err != nil {
+		return err
+	}
 	if len(devices) == 0 {
-		return errors.New("no devices attached")
+		return errors.New(noDevices(sel))
 	}
 
 	start := time.Now()

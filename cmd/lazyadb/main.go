@@ -18,6 +18,7 @@ import (
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
+	"github.com/kevintcoughlin/lazyadb/internal/groups"
 	"github.com/kevintcoughlin/lazyadb/internal/known"
 	"github.com/kevintcoughlin/lazyadb/internal/ui"
 )
@@ -62,6 +63,7 @@ var errUsage = errors.New("usage")
 const usage = `usage: lazyadb [flags]               open the fleet TUI
        lazyadb [flags] props [...]   diff getprop across devices (lazyadb props -h)
        lazyadb [flags] shell CMD     run CMD on every device, report per device (lazyadb shell -h)
+       lazyadb [flags] groups        list device groups, or save one (lazyadb groups -h)
 
 Flags:
 `
@@ -97,6 +99,7 @@ func run() error {
 	installArgs := flag.String("install-args", "", "extra space-separated flags for adb install, e.g. \"-g -d\"")
 	jobs := flag.Int("jobs", 0, "max simultaneous installs; 0 means one per device")
 	knownPath := flag.String("known", "", "path to the known wireless devices file (default: user config dir)")
+	groupsFile := flag.String("groups-file", "", "path to the device groups file (default: groups.toml in the user config dir)")
 	mouse := flag.Bool("mouse", false, "scroll with the mouse wheel; most terminals then need a modifier (often shift) to select text")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {
@@ -113,11 +116,19 @@ func run() error {
 	if flag.NArg() > 0 {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
+		groupsPath := *groupsFile
+		if groupsPath == "" {
+			// Unknown only without a home directory; loadGroups says so
+			// if a command then needs the file.
+			groupsPath, _ = groups.DefaultPath()
+		}
 		switch flag.Arg(0) {
 		case "props":
-			return runProps(ctx, client, flag.Args()[1:], os.Stdout, os.Stderr)
+			return runProps(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
 		case "shell":
-			return runShell(ctx, client, flag.Args()[1:], os.Stdout, os.Stderr)
+			return runShell(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
+		case "groups":
+			return runGroups(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
 		default:
 			flag.Usage()
 			return fmt.Errorf("unknown command %q", flag.Arg(0))

@@ -1,0 +1,343 @@
+package groups
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// newFileHeader starts a groups file that lazyadb creates itself.
+const newFileHeader = `# lazyadb device groups: lazyadb props -g NAME, lazyadb shell -g NAME CMD.
+#
+# [groups.NAME]
+# description = "optional, shown by lazyadb groups"
+# serials = ["SERIAL", ...]   # adb serials; ro.serialno for wifi devices
+# match = ["manufacturer=samsung transport=usb", "model='Pixel 8*'"]
+#
+# A device is in the group if it is named in serials or matches any one
+# match rule (all of a rule's KEY=VALUE terms must hold). Rule keys:
+# transport (usb, wifi, emulator), model, manufacturer, serialno, or any
+# property name with a dot. Values ignore case; a trailing * is a prefix.
+`
+
+// Edit returns data with group name's serials set to serials. A new group
+// is appended as a [groups.NAME] table; an existing one has its serials
+// line replaced (or one added under its header) only when replace is set.
+// Nothing else in the file changes, comments included, and the result is
+// parsed back and checked before it is returned: when an in-place edit
+// cannot be made safely, Edit fails rather than rewriting the file.
+func Edit(path string, data []byte, name string, serials []string, notes []string, replace bool) ([]byte, error) {
+	if !ValidName(name) {
+		return nil, fmt.Errorf("group name %q: use letters, digits, _ and -, at most 64", name)
+	}
+	if len(serials) == 0 {
+		return nil, errors.New("no serials to save")
+	}
+	for _, s := range serials {
+		if s == "" || strings.TrimSpace(s) != s || !utf8.ValidString(s) {
+			return nil, fmt.Errorf("%q is not a serial", s)
+		}
+	}
+	old, err := Parse(path, data)
+	if err != nil {
+		return nil, err
+	}
+	before, err := decode(path, data)
+	if err != nil {
+		return nil, err
+	}
+	want := expected(before, name, serials)
+
+	nl := "\n"
+	if bytes.Contains(data, []byte("\r\n")) {
+		nl = "\r\n"
+	}
+	assignment := "serials = " + tomlList(serials)
+
+	if _, exists := old.Groups[name]; !exists {
+		if inlineGroups.Match(data) {
+			return nil, fmt.Errorf("cannot append group %q to %s: its groups are an inline table, which TOML does not let a [groups.%s] table add to; add it by hand", name, path, name)
+		}
+		var b strings.Builder
+		b.Write(data)
+		if len(data) == 0 {
+			b.WriteString(strings.ReplaceAll(newFileHeader, "\n", nl))
+		} else if !bytes.HasSuffix(data, []byte("\n")) {
+			b.WriteString(nl)
+		}
+		b.WriteString(nl + "[groups." + name + "]" + nl)
+		for _, note := range notes {
+			b.WriteString("# " + note + nl)
+		}
+		b.WriteString(assignment + nl)
+		out := []byte(b.String())
+		if err := check(path, out, want); err != nil {
+			return nil, fmt.Errorf("cannot append group %q to %s safely (%v); add it by hand", name, path, err)
+		}
+		return out, nil
+	}
+	if !replace {
+		return nil, fmt.Errorf("group %q already exists in %s: pass -replace to overwrite its serials", name, path)
+	}
+
+	lines := strings.SplitAfter(string(data), "\n")
+	header := headerLine(strings.Split(string(data), "\n"), name)
+	if header == 0 {
+		return nil, fmt.Errorf("cannot find the [groups.%s] header in %s; edit the group by hand", name, path)
+	}
+	// The table runs to the next header. Its serials assignment starts on a
+	// line of its own; the shortest run of lines from there whose
+	// replacement parses back to exactly what is wanted is the whole value,
+	// however the array was wrapped.
+	end := len(lines)
+	for i := header; i < len(lines); i++ {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "[") && !inArray(lines[header:i]) {
+			end = i
+			break
+		}
+	}
+	replacement := assignment + nl
+	for _, note := range notes {
+		replacement = "# " + note + nl + replacement
+	}
+	for i := header; i < end; i++ {
+		if !serialsKey.MatchString(lines[i]) {
+			continue
+		}
+		// Our own notes about the old serials go with them.
+		from := i
+		for from > header && NoteRE.MatchString(strings.TrimRight(lines[from-1], "\r\n")) {
+			from--
+		}
+		for j := i + 1; j <= end; j++ {
+			out := splice(lines, from, j, replacement)
+			if check(path, out, want) == nil {
+				return out, nil
+			}
+		}
+		return nil, fmt.Errorf("cannot rewrite the serials of group %q in %s safely; edit it by hand", name, path)
+	}
+	// No serials yet (a rules-only group): add the line under the header.
+	out := splice(lines, header, header, replacement)
+	if err := check(path, out, want); err != nil {
+		return nil, fmt.Errorf("cannot add serials to group %q in %s safely (%v); edit it by hand", name, path, err)
+	}
+	return out, nil
+}
+
+// inlineGroups finds a top-level groups = { ... } inline table.
+var inlineGroups = regexp.MustCompile(`(?m)^[ \t]*(groups|"groups"|'groups')[ \t]*=`)
+
+// NoteRE matches the comment SaveGroup writes above serials for a wifi
+// device saved by its ro.serialno (see Note).
+var NoteRE = regexp.MustCompile(`^# \S+ was attached as \S+$`)
+
+// Note is the comment recording that serialno was attached as addr.
+func Note(serialno, addr string) string { return serialno + " was attached as " + addr }
+
+var serialsKey = regexp.MustCompile(`^\s*serials\s*=`)
+
+// inArray is a rough check that lines leave a [ open, so a line starting
+// with [ inside a wrapped array is not taken for the next table's header.
+// It only decides where the search for the serials line stops; check is
+// what makes an edit safe.
+func inArray(lines []string) bool {
+	depth := 0
+	for _, line := range lines {
+		inString := byte(0)
+		for i := 0; i < len(line); i++ {
+			c := line[i]
+			switch {
+			case inString != 0:
+				if c == '\\' && inString == '"' {
+					i++
+				} else if c == inString {
+					inString = 0
+				}
+			case c == '"' || c == '\'':
+				inString = c
+			case c == '#':
+				i = len(line)
+			case c == '[':
+				depth++
+			case c == ']':
+				depth--
+			}
+		}
+	}
+	return depth > 0
+}
+
+func splice(lines []string, from, to int, with string) []byte {
+	var b strings.Builder
+	for _, l := range lines[:from] {
+		b.WriteString(l)
+	}
+	b.WriteString(with)
+	for _, l := range lines[to:] {
+		b.WriteString(l)
+	}
+	return []byte(b.String())
+}
+
+// expected is the decoded file once group name has these serials.
+func expected(before map[string]any, name string, serials []string) map[string]any {
+	want := deepCopy(before).(map[string]any)
+	section, ok := want["groups"].(map[string]any)
+	if !ok {
+		section = map[string]any{}
+		want["groups"] = section
+	}
+	table, ok := section[name].(map[string]any)
+	if !ok {
+		table = map[string]any{}
+		section[name] = table
+	}
+	list := make([]any, len(serials))
+	for i, s := range serials {
+		list[i] = s
+	}
+	table["serials"] = list
+	return want
+}
+
+func deepCopy(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(v))
+		for k, x := range v {
+			m[k] = deepCopy(x)
+		}
+		return m
+	case []any:
+		s := make([]any, len(v))
+		for i, x := range v {
+			s[i] = deepCopy(x)
+		}
+		return s
+	case []map[string]any:
+		s := make([]map[string]any, len(v))
+		for i, x := range v {
+			s[i] = deepCopy(x).(map[string]any)
+		}
+		return s
+	default:
+		return v
+	}
+}
+
+// check parses out and compares it with want, so an edit that would lose
+// or change anything else is never written.
+func check(path string, out []byte, want map[string]any) error {
+	got, err := decode(path, out)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(got, want) {
+		return errors.New("the edited file would read back differently")
+	}
+	_, err = Parse(path, out)
+	return err
+}
+
+// tomlString quotes s as a TOML basic string.
+func tomlString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r < ' ' || r == 0x7f:
+			fmt.Fprintf(&b, `\u%04X`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func tomlList(items []string) string {
+	quoted := make([]string, len(items))
+	for i, s := range items {
+		quoted[i] = tomlString(s)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
+}
+
+// SaveGroup writes group name, with serials, to the groups file at path
+// (see Edit). The file is replaced atomically, through a temporary file in
+// its own directory, keeping its permissions; when path is a symlink, the
+// file it points to is the one replaced. A file that does not parse is
+// never touched. notes become comment lines above the serials.
+func SaveGroup(path, name string, serials, notes []string, replace bool) error {
+	target := path
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		target = resolved
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	data, err := os.ReadFile(target)
+	mode := fs.FileMode(0o600)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		data = nil
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+	case err != nil:
+		return fmt.Errorf("read groups file: %w", err)
+	default:
+		info, err := os.Stat(target)
+		if err != nil {
+			return err
+		}
+		mode = info.Mode().Perm()
+	}
+
+	out, err := Edit(path, data, name, serials, notes, replace)
+	if err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".groups-*.toml")
+	if err != nil {
+		return err
+	}
+	// After a successful rename the temp file is gone and this fails by
+	// design; it only matters on the error paths.
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(out); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	// Someone else may have saved in the meantime; never overwrite that.
+	now, err := os.ReadFile(target)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !bytes.Equal(now, data) {
+		return fmt.Errorf("%s changed while saving; nothing was written, try again", path)
+	}
+	return os.Rename(tmp.Name(), target)
+}

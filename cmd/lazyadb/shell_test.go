@@ -42,7 +42,7 @@ esac
 func TestRunShellText(t *testing.T) {
 	var out, errOut bytes.Buffer
 	// Flags stop at the command, so -n here is echo's, not ours.
-	err := runShell(context.Background(), shellFleet(t), []string{"-timeout", "5s", "echo", "-n", `"sdk $((34 + 1))"`}, &out, &errOut)
+	err := runShell(context.Background(), shellFleet(t), "", []string{"-timeout", "5s", "echo", "-n", `"sdk $((34 + 1))"`}, &out, &errOut)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, errOut.String())
 	}
@@ -69,7 +69,7 @@ func TestRunShellText(t *testing.T) {
 // says which device and why.
 func TestRunShellFailsWhenTheCommandFails(t *testing.T) {
 	var out, errOut bytes.Buffer
-	err := runShell(context.Background(), shellFleet(t), []string{`echo "$DEV" | grep -q 5556 && { echo no such file >&2; exit 2; }; echo fine`}, &out, &errOut)
+	err := runShell(context.Background(), shellFleet(t), "", []string{`echo "$DEV" | grep -q 5556 && { echo no such file >&2; exit 2; }; echo fine`}, &out, &errOut)
 	if err == nil || err.Error() != "the command did not succeed on 1 of 5 devices" {
 		t.Fatalf("err = %v", err)
 	}
@@ -87,7 +87,7 @@ func TestRunShellFailsWhenTheCommandFails(t *testing.T) {
 func TestRunShellSerialsAndJSON(t *testing.T) {
 	var out, errOut bytes.Buffer
 	args := []string{"-json", "-s", "emulator-5556,missing", "-s", "R5CT30", "-max-output", "4", "echo", "'quoted words'"}
-	if err := runShell(context.Background(), shellFleet(t), args, &out, &errOut); err != nil {
+	if err := runShell(context.Background(), shellFleet(t), "", args, &out, &errOut); err != nil {
 		t.Fatalf("%v\n%s", err, errOut.String())
 	}
 	var report struct {
@@ -122,7 +122,7 @@ func TestRunShellSerialsAndJSON(t *testing.T) {
 
 func TestRunShellFailsWhenNothingIsReached(t *testing.T) {
 	var out, errOut bytes.Buffer
-	err := runShell(context.Background(), shellFleet(t), []string{"-s", "ZY22", "echo hi"}, &out, &errOut)
+	err := runShell(context.Background(), shellFleet(t), "", []string{"-s", "ZY22", "echo hi"}, &out, &errOut)
 	if err == nil || err.Error() != "no device could be reached" {
 		t.Fatalf("err = %v", err)
 	}
@@ -134,7 +134,7 @@ func TestRunShellFailsWhenNothingIsReached(t *testing.T) {
 func TestRunShellUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"-nope", "x"}, {"-max-output", "0", "x"}, {"-json"}} {
 		var out, errOut bytes.Buffer
-		if err := runShell(context.Background(), shellFleet(t), args, &out, &errOut); err != errUsage {
+		if err := runShell(context.Background(), shellFleet(t), "", args, &out, &errOut); err != errUsage {
 			t.Errorf("runShell(%q) = %v, want errUsage", args, err)
 		}
 		if errOut.Len() == 0 {

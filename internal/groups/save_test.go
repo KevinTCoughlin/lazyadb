@@ -1,0 +1,240 @@
+package groups
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestEditAppendsAndKeepsEverything(t *testing.T) {
+	out, err := Edit("g.toml", []byte(sample), "desk", []string{"A1", `we"ird`}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(out), sample) {
+		t.Fatalf("the original text was not kept as is:\n%s", out)
+	}
+	if tail := strings.TrimPrefix(string(out), sample); tail != "\n[groups.desk]\nserials = [\"A1\", \"we\\\"ird\"]\n" {
+		t.Errorf("appended %q", tail)
+	}
+	cfg, err := Parse("g.toml", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Groups["desk"].Serials; !slices.Equal(got, []string{"A1", `we"ird`}) {
+		t.Errorf("desk = %q", got)
+	}
+}
+
+func TestEditNewFileAndNoTrailingNewline(t *testing.T) {
+	out, err := Edit("g.toml", nil, "lab", []string{"A1"}, []string{"note"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(out), "# lazyadb device groups") || !strings.HasSuffix(string(out), "\n[groups.lab]\n# note\nserials = [\"A1\"]\n") {
+		t.Errorf("new file:\n%s", out)
+	}
+
+	out, err = Edit("g.toml", []byte("# hi\r\n[groups.a]\r\nserials = [\"x\"] # end"), "b", []string{"y"}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "# hi\r\n[groups.a]\r\nserials = [\"x\"] # end\r\n\r\n[groups.b]\r\nserials = [\"y\"]\r\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+func TestEditRefusesExistingWithoutReplace(t *testing.T) {
+	_, err := Edit("g.toml", []byte(sample), "lab", []string{"x"}, nil, false)
+	if err == nil || !strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "-replace") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestEditReplace(t *testing.T) {
+	out, err := Edit("g.toml", []byte(sample), "lab", []string{"NEW1", "NEW2"}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(sample, "serials = [\n  \"R5CT30XXXXX\",  # the A16\n  \"ZY22XXXXXX\",\n]\n", "serials = [\"NEW1\", \"NEW2\"]\n", 1)
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+
+	// A rules-only group gains a serials line under its header; the
+	// quoted header form is found too.
+	out, err = Edit("g.toml", []byte(sample), "wifi-ish", []string{"S"}, []string{"why"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "[groups.\"wifi-ish\"]\n# why\nserials = [\"S\"]\nmatch = [\"transport=wifi\"]\n") {
+		t.Errorf("got:\n%s", out)
+	}
+	cfg, err := Parse("g.toml", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := cfg.Groups["wifi-ish"]; len(g.Rules) != 1 || !slices.Equal(g.Serials, []string{"S"}) {
+		t.Errorf("wifi-ish = %+v", g)
+	}
+
+	// A one-line array, followed by keys and a comment that stay.
+	in := "[groups.a]\nserials = [\"x\", \"y\"]  # old\n# keep me\nmatch = [\"transport=usb\"]\n[groups.b]\nserials = [\"z\"]\n"
+	out, err = Edit("g.toml", []byte(in), "a", []string{"q"}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "[groups.a]\nserials = [\"q\"]\n# keep me\nmatch = [\"transport=usb\"]\n[groups.b]\nserials = [\"z\"]\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+// A group defined some way other than its own [groups.NAME] header is not
+// guessed at.
+func TestEditReplaceRefusesWhatItCannotFind(t *testing.T) {
+	for _, in := range []string{
+		"groups.a.serials = [\"x\"]\n",
+		"[groups]\na = { serials = [\"x\"] }\n",
+	} {
+		_, err := Edit("g.toml", []byte(in), "a", []string{"y"}, nil, true)
+		if err == nil || !strings.Contains(err.Error(), "by hand") {
+			t.Errorf("%q: err = %v", in, err)
+		}
+	}
+	// TOML forbids adding to an inline table, even where a parser lets it.
+	_, err := Edit("g.toml", []byte("groups = { a = { serials = [\"x\"] } }\n"), "b", []string{"y"}, nil, false)
+	if err == nil || !strings.Contains(err.Error(), "add it by hand") {
+		t.Errorf("inline groups: err = %v", err)
+	}
+	// Sub-tables of a table made with dotted keys are fine.
+	out, err := Edit("g.toml", []byte("groups.a.serials = [\"x\"]\n"), "b", []string{"y"}, nil, false)
+	if err != nil || !strings.HasSuffix(string(out), "\n[groups.b]\nserials = [\"y\"]\n") {
+		t.Errorf("dotted groups: %q, %v", out, err)
+	}
+}
+
+func TestEditRejects(t *testing.T) {
+	for _, tc := range []struct {
+		data       string
+		name, want string
+		serials    []string
+	}{
+		{"", "a b", "group name", []string{"x"}},
+		{"", "a", "no serials", nil},
+		{"", "a", "is not a serial", []string{" x"}},
+		{"", "a", "is not a serial", []string{""}},
+		{"[groups.a\n", "b", "g.toml:1: not valid TOML", []string{"x"}},
+	} {
+		_, err := Edit("g.toml", []byte(tc.data), tc.name, tc.serials, nil, false)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Edit(%q, %q, %q) = %v, want %q", tc.data, tc.name, tc.serials, err, tc.want)
+		}
+	}
+}
+
+func TestSaveGroup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lazyadb", "groups.toml")
+	if err := SaveGroup(path, "lab", []string{"A1"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("new file mode = %v, want 0600", info.Mode().Perm())
+	}
+	if err := SaveGroup(path, "desk", []string{"B2"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || len(cfg.Groups) != 2 {
+		t.Fatalf("after two saves: %+v, %v", cfg, err)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	if len(entries) != 1 {
+		t.Errorf("temp files left behind: %v", entries)
+	}
+}
+
+func TestSaveGroupKeepsModeAndFollowsSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes and symlinks")
+	}
+	dir := t.TempDir()
+	real := filepath.Join(dir, "dotfiles", "groups.toml")
+	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, []byte(sample), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(real, 0o640); err != nil { // past any umask
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "groups.toml")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveGroup(link, "desk", []string{"B2"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the symlink was replaced: %v, %v", fi, err)
+	}
+	info, err := os.Stat(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Errorf("mode = %v, want 0640", info.Mode().Perm())
+	}
+	data, _ := os.ReadFile(real)
+	if !strings.HasPrefix(string(data), sample) || !strings.Contains(string(data), "[groups.desk]") {
+		t.Errorf("target content:\n%s", data)
+	}
+}
+
+// A file that does not parse is reported with its line and left alone.
+func TestSaveGroupNeverWipesAMalformedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "groups.toml")
+	bad := "# mine\n[groups.a]\nserials = [\"x\",\n"
+	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := SaveGroup(path, "b", []string{"y"}, nil, false)
+	if err == nil || !strings.Contains(err.Error(), path+":") {
+		t.Fatalf("err = %v, want one with %s:LINE", err, path)
+	}
+	if data, _ := os.ReadFile(path); string(data) != bad {
+		t.Errorf("file changed to %q", data)
+	}
+}
+
+func TestSaveGroupReadOnlyDir(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions enforced")
+	}
+	dir := filepath.Join(t.TempDir(), "ro")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "groups.toml")
+	if err := os.WriteFile(path, []byte(sample), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if err := SaveGroup(path, "b", []string{"y"}, nil, false); err == nil {
+		t.Fatal("saving into a read-only directory did not fail")
+	}
+	if data, _ := os.ReadFile(path); string(data) != sample {
+		t.Errorf("file changed")
+	}
+}

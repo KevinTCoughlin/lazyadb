@@ -16,7 +16,8 @@ import (
 
 const propsUsage = `usage: lazyadb [global flags] props [flags] [serial ...]
 
-Read getprop from every attached device (or just the serials named) and show
+Read getprop from every attached device (or just the serials named, and the
+devices of the groups given with -g) and show
 the properties that differ between them, after a curated set (model, Android
 release, API level, security patch, ABIs, build fingerprint) that is always
 shown. A device that cannot be read is reported and the rest still are; the
@@ -26,7 +27,7 @@ Flags:
 `
 
 // runProps is the props subcommand: a getprop diff across the fleet.
-func runProps(ctx context.Context, client *adb.Client, args []string, stdout, stderr io.Writer) error {
+func runProps(ctx context.Context, client *adb.Client, groupsPath string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("props", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	all := fs.Bool("all", false, "also list properties every device agrees on")
@@ -41,13 +42,14 @@ func runProps(ctx context.Context, client *adb.Client, args []string, stdout, st
 		}
 		return nil
 	})
+	var sel selection
+	sel.addFlags(fs, "read")
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(fs.Output(), propsUsage)
 		fs.PrintDefaults()
 	}
 
 	// Flags may come after serials too: `lazyadb props SERIAL -json`.
-	var serials []string
 	for rest := args; ; {
 		if err := fs.Parse(rest); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
@@ -59,7 +61,7 @@ func runProps(ctx context.Context, client *adb.Client, args []string, stdout, st
 		if len(rest) == 0 {
 			break
 		}
-		serials = append(serials, rest[0])
+		sel.serials = append(sel.serials, rest[0])
 		rest = rest[1:]
 	}
 
@@ -70,9 +72,12 @@ func runProps(ctx context.Context, client *adb.Client, args []string, stdout, st
 	if err != nil {
 		return err
 	}
-	devices = selectDevices(devices, serials)
+	devices, err = sel.pick(ctx, client, groupsPath, devices, stderr)
+	if err != nil {
+		return err
+	}
 	if len(devices) == 0 {
-		return errors.New("no devices attached")
+		return errors.New(noDevices(sel))
 	}
 
 	results := fleet.New(client, 1).Props(ctx, devices, *timeout, 0)
@@ -90,6 +95,14 @@ func runProps(ctx context.Context, client *adb.Client, args []string, stdout, st
 		return errors.New("no device could be read")
 	}
 	return nil
+}
+
+// noDevices explains an empty selection.
+func noDevices(sel selection) string {
+	if len(sel.groups) > 0 {
+		return "the groups selected no devices"
+	}
+	return "no devices attached"
 }
 
 // selectDevices keeps the devices named by serial. A
