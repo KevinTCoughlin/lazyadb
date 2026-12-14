@@ -66,7 +66,7 @@ func (o Output) Truncated() bool { return int64(o.Kept) < o.Bytes }
 //
 // The command is one string for the device's sh, just as `adb shell CMD`
 // treats it, so pipes, redirections and globs are the device's. It runs in
-// a child `sh -c` with its text single-quoted, and the outer shell then
+// a child `sh -c --` with its text single-quoted, and the outer shell then
 // prints a marker line holding $? and a nonce. That is how the exit status
 // is learned on every device: adb only passes the remote status on as its
 // own when both ends speak the shell protocol (Android 7.0+), and on an
@@ -87,7 +87,9 @@ func (c *Client) Shell(ctx context.Context, serial, command string, opts ShellOp
 	}
 	nonce := newNonce()
 	marker := shellMarker(nonce)
-	wrapped := "sh -c " + shellQuote(command) + `; echo "` + marker + `$?"`
+	// "--" ends sh's options, so a command that starts with "-" is run as
+	// a command, as adb shell runs it, rather than read as options to sh.
+	wrapped := "sh -c -- " + shellQuote(command) + `; echo "` + marker + `$?"`
 
 	stdout := &capture{limit: limit + maxMarkerLen, tail: maxMarkerLen}
 	stderr := &capture{limit: limit}
