@@ -9,12 +9,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
-	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 	"github.com/kevintcoughlin/lazyadb/internal/groups"
+	"github.com/kevintcoughlin/lazyadb/internal/selection"
 )
 
 const groupsUsage = `usage: lazyadb [global flags] groups [list]
@@ -47,124 +46,38 @@ and a value with spaces is quoted: model='Pixel 8*'.
 Flags:
 `
 
-// propsTimeout bounds reading one device's properties to match groups.
-const propsTimeout = 15 * time.Second
-
-// selection is the -s and -g flags shared by props and shell.
-type selection struct {
+// selectFlags is the -s and -g flags shared by props and shell.
+type selectFlags struct {
 	serials []string
 	groups  []string
 }
 
 // addFlags registers -s SERIAL and -g/-group NAME on fs.
-func (s *selection) addFlags(fs *flag.FlagSet, verb string) {
+func (s *selectFlags) addFlags(fs *flag.FlagSet, verb string) {
 	fs.Func("s", "only `SERIAL` (repeatable, or comma-separated)", func(value string) error {
-		s.serials = append(s.serials, splitList(value)...)
+		s.serials = append(s.serials, selection.SplitList(value)...)
 		return nil
 	})
 	group := func(value string) error {
-		s.groups = append(s.groups, splitList(value)...)
+		s.groups = append(s.groups, selection.SplitList(value)...)
 		return nil
 	}
 	fs.Func("g", verb+" the devices of group `NAME` (repeatable, or comma-separated; see lazyadb groups)", group)
 	fs.Func("group", "the same as -g `NAME`", group)
 }
 
-func splitList(value string) []string {
-	var out []string
-	for _, s := range strings.Split(value, ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
+// pick narrows devices to the selection (see selection.Selection.Pick),
+// with its notes on stderr.
+func (s *selectFlags) pick(ctx context.Context, client *adb.Client, groupsPath string, devices []adb.Device, stderr io.Writer) ([]adb.Device, error) {
+	picked, notes, err := selection.Selection{Serials: s.serials, Groups: s.groups}.Pick(ctx, client, groupsPath, devices)
+	printNotes(stderr, notes)
+	return picked, err
 }
 
-// pick narrows devices to the selection: the serials (see selectDevices),
-// then every member of the groups. With neither, it is every device.
-// Notes about groups that come to nothing go to stderr.
-func (s *selection) pick(ctx context.Context, client *adb.Client, groupsPath string, devices []adb.Device, stderr io.Writer) ([]adb.Device, error) {
-	if len(s.groups) == 0 {
-		return selectDevices(devices, s.serials), nil
+func printNotes(stderr io.Writer, notes []string) {
+	for _, note := range notes {
+		_, _ = fmt.Fprintln(stderr, "lazyadb:", note)
 	}
-	cfg, err := loadGroups(groupsPath)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, name := range s.groups {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	gs, err := cfg.Lookup(names)
-	if err != nil {
-		return nil, err
-	}
-	resolved := groups.Resolve(gs, devices, readGroupProps(ctx, client, gs, devices, stderr))
-
-	var picked []adb.Device
-	if len(s.serials) > 0 {
-		picked = selectDevices(devices, s.serials)
-	}
-	seen := make(map[string]bool)
-	for _, d := range picked {
-		seen[d.Serial] = true
-	}
-	add := func(d adb.Device) {
-		if !seen[d.Serial] {
-			seen[d.Serial] = true
-			picked = append(picked, d)
-		}
-	}
-	for _, r := range resolved {
-		switch {
-		case r.Group.Empty():
-			_, _ = fmt.Fprintf(stderr, "lazyadb: group %q is empty: it has no serials and no match rules\n", r.Group.Name)
-		case len(r.Members) == 0 && len(r.Missing) == 0:
-			_, _ = fmt.Fprintf(stderr, "lazyadb: group %q matches no attached device\n", r.Group.Name)
-		}
-		for _, m := range r.Members {
-			add(m.Device)
-		}
-		for _, serial := range r.Missing {
-			add(adb.Device{Serial: serial, State: "not attached"})
-		}
-	}
-	return picked, nil
-}
-
-// loadGroups reads the groups file; with no path configured there are no
-// groups to find.
-func loadGroups(path string) (*groups.Config, error) {
-	if path == "" {
-		return nil, errors.New("no groups file: the user config directory is unknown, so pass -groups-file")
-	}
-	return groups.Load(path)
-}
-
-// readGroupProps reads the properties of every online device when the
-// groups need them (see groups.NeedsProps), keyed by serial. A device that
-// cannot be read is left out, so property rules skip it; stderr says so.
-func readGroupProps(ctx context.Context, client *adb.Client, gs []groups.Group, devices []adb.Device, stderr io.Writer) map[string]map[string]string {
-	if !groups.NeedsProps(gs, devices) {
-		return nil
-	}
-	var online []adb.Device
-	for _, d := range devices {
-		if d.Online() {
-			online = append(online, d)
-		}
-	}
-	props := make(map[string]map[string]string, len(online))
-	for _, r := range fleet.New(client, 1).Props(ctx, online, propsTimeout, 0) {
-		if r.Err != nil {
-			_, _ = fmt.Fprintf(stderr, "lazyadb: cannot match %s against groups: %v\n", r.Device.Serial, r.Err)
-			continue
-		}
-		props[r.Device.Serial] = r.Props
-	}
-	return props
 }
 
 // runGroups is the groups subcommand: list groups, or save one.
@@ -187,7 +100,7 @@ func runGroups(ctx context.Context, client *adb.Client, groupsPath string, args 
 		return errUsage
 	}
 
-	cfg, err := loadGroups(groupsPath)
+	cfg, err := selection.LoadGroups(groupsPath)
 	if err != nil {
 		return err
 	}
@@ -207,7 +120,9 @@ func runGroups(ctx context.Context, client *adb.Client, groupsPath string, args 
 		return err
 	}
 	gs, _ := cfg.Lookup(cfg.Names())
-	resolved := groups.Resolve(gs, devices, readGroupProps(ctx, client, gs, devices, stderr))
+	props, notes := selection.GroupProps(ctx, client, gs, devices)
+	printNotes(stderr, notes)
+	resolved := groups.Resolve(gs, devices, props)
 	return writeGroups(stdout, cfg.Path, resolved)
 }
 
@@ -326,14 +241,14 @@ func runGroupsSave(ctx context.Context, client *adb.Client, groupsPath string, a
 	}
 	var serials []string
 	for _, w := range words[1:] {
-		for _, s := range splitList(w) {
+		for _, s := range selection.SplitList(w) {
 			if !slices.Contains(serials, s) {
 				serials = append(serials, s)
 			}
 		}
 	}
 	if groupsPath == "" {
-		_, err := loadGroups("")
+		_, err := selection.LoadGroups("")
 		return err
 	}
 
@@ -373,7 +288,7 @@ func stableSerials(ctx context.Context, client *adb.Client, serials []string, st
 		}
 		var serialno string
 		if online[s] {
-			readCtx, cancel := context.WithTimeout(ctx, propsTimeout)
+			readCtx, cancel := context.WithTimeout(ctx, selection.PropsTimeout)
 			props, err := client.Getprop(readCtx, s)
 			cancel()
 			if err == nil {

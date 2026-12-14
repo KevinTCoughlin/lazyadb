@@ -34,7 +34,15 @@ var (
 )
 
 func versionLine() string {
-	v, c, d := version, commit, date
+	v, c, d := buildInfo()
+	return fmt.Sprintf("lazyadb %s (commit %s, built %s, %s/%s, %s)",
+		v, c, d, runtime.GOOS, runtime.GOARCH, runtime.Version())
+}
+
+// buildInfo is the version, commit, and build date: the release -ldflags,
+// or failing those the module and VCS data Go recorded.
+func buildInfo() (v, c, d string) {
+	v, c, d = version, commit, date
 	if info, ok := debug.ReadBuildInfo(); ok {
 		if v == "dev" && info.Main.Version != "" && info.Main.Version != "(devel)" {
 			v = info.Main.Version
@@ -52,8 +60,7 @@ func versionLine() string {
 			}
 		}
 	}
-	return fmt.Sprintf("lazyadb %s (commit %s, built %s, %s/%s, %s)",
-		v, c, d, runtime.GOOS, runtime.GOARCH, runtime.Version())
+	return v, c, d
 }
 
 // errUsage reports bad command-line arguments that the flag package has
@@ -64,6 +71,7 @@ const usage = `usage: lazyadb [flags]               open the fleet TUI
        lazyadb [flags] props [...]   diff getprop across devices (lazyadb props -h)
        lazyadb [flags] shell CMD     run CMD on every device, report per device (lazyadb shell -h)
        lazyadb [flags] groups        list device groups, or save one (lazyadb groups -h)
+       lazyadb [flags] mcp           serve the fleet to an agent over MCP on stdio (lazyadb mcp -h)
 
 Flags:
 `
@@ -129,6 +137,8 @@ func run() error {
 			return runShell(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
 		case "groups":
 			return runGroups(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
+		case "mcp":
+			return runMCP(ctx, client, groupsPath, flag.Args()[1:], os.Stdin, os.Stdout, os.Stderr)
 		default:
 			flag.Usage()
 			return fmt.Errorf("unknown command %q", flag.Arg(0))

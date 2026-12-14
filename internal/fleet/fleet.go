@@ -31,6 +31,10 @@ type Line struct {
 	Proc string
 	Text string
 	At   time.Time
+	// Stamp is the device's own time for the line, as logcat printed it
+	// ("12-14 10:00:00.123", device local time, no year). Only a Dump sets
+	// it; a tail's lines carry At, when they arrived.
+	Stamp string
 }
 
 // firstAttachBacklog is how many retained lines the first tail of a device
