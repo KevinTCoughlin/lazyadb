@@ -22,7 +22,7 @@ func slowADB(t *testing.T) string {
 		t.Skip("fake adb script is POSIX-only")
 	}
 	path := filepath.Join(t.TempDir(), "adb")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 5\necho Success\n"), 0o755); err != nil {
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 5\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path
