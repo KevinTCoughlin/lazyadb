@@ -182,6 +182,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case devicesMsg:
 		m.err = msg.err
+		if msg.err != nil {
+			// A failed listing says nothing about what is attached, and the
+			// fleet keeps tailing what it had: keep the panel, and the
+			// selection on it, until a listing succeeds.
+			return m, nil
+		}
 		// The selection is a device, not a row: keep it on the same serial
 		// when others come or go above it, or the scoped log, mute, and
 		// install would silently retarget a different phone.
