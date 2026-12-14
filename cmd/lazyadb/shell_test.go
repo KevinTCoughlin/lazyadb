@@ -58,6 +58,11 @@ func TestRunShellText(t *testing.T) {
 			t.Errorf("output is missing %q:\n%s", want, out.String())
 		}
 	}
+	// The dropped device printed nothing but adb's error, which its table
+	// line already carries.
+	if strings.Contains(out.String(), "==> 10.0.0.9") {
+		t.Errorf("a block for adb's own error:\n%s", out.String())
+	}
 }
 
 // A device where the command fails makes the run fail; the report still

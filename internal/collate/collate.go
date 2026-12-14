@@ -274,6 +274,11 @@ func (r Report) WriteText(w io.Writer, maxOutputFlag string) error {
 
 	for _, g := range r.Groups {
 		d := r.Devices[g.first]
+		if d.Outcome == Unreachable && d.Stdout.empty() && strings.Contains(d.Error, strings.TrimSpace(d.Stderr.Text)) {
+			// All it printed was adb's own complaint, which the device
+			// table already shows.
+			continue
+		}
 		who := strings.Join(g.Devices, ", ")
 		if len(g.Devices) > 1 && len(g.Devices) == len(r.Devices) {
 			who = fmt.Sprintf("all %d devices", len(g.Devices))
