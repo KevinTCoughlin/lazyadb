@@ -4,9 +4,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -53,8 +55,21 @@ func versionLine() string {
 		v, c, d, runtime.GOOS, runtime.GOARCH, runtime.Version())
 }
 
+// errUsage reports bad command-line arguments that the flag package has
+// already explained, so main exits without printing them again.
+var errUsage = errors.New("usage")
+
+const usage = `usage: lazyadb [flags]               open the fleet TUI
+       lazyadb [flags] props [...]   diff getprop across devices (lazyadb props -h)
+
+Flags:
+`
+
 func main() {
 	if err := run(); err != nil {
+		if errors.Is(err, errUsage) {
+			os.Exit(2)
+		}
 		fmt.Fprintln(os.Stderr, "lazyadb:", err)
 		os.Exit(1)
 	}
@@ -83,6 +98,10 @@ func run() error {
 	knownPath := flag.String("known", "", "path to the known wireless devices file (default: user config dir)")
 	mouse := flag.Bool("mouse", false, "scroll with the mouse wheel; most terminals then need a modifier (often shift) to select text")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Usage = func() {
+		_, _ = fmt.Fprint(flag.CommandLine.Output(), usage)
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(versionLine())
@@ -90,6 +109,17 @@ func run() error {
 	}
 
 	client := adb.New(*binary)
+	if flag.NArg() > 0 {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		switch flag.Arg(0) {
+		case "props":
+			return runProps(ctx, client, flag.Args()[1:], os.Stdout, os.Stderr)
+		default:
+			flag.Usage()
+			return fmt.Errorf("unknown command %q", flag.Arg(0))
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

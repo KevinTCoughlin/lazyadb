@@ -235,6 +235,17 @@ func (s *Stream) Close() error {
 }
 
 func (c *Client) output(ctx context.Context, args ...string) (string, error) {
+	out, err := c.rawOutput(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	return cleanOutput(out), nil
+}
+
+// rawOutput is output without cleaning stdout, for callers whose parser
+// needs the carriage returns and line breaks exactly as adb sent them. They
+// must clean what they parse out of it before it can reach the terminal.
+func (c *Client) rawOutput(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, c.Binary, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -245,5 +256,5 @@ func (c *Client) output(ctx context.Context, args ...string) (string, error) {
 		}
 		return "", err
 	}
-	return cleanOutput(string(out)), nil
+	return string(out), nil
 }

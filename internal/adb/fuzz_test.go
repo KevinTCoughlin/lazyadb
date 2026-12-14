@@ -2,6 +2,8 @@ package adb
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode"
@@ -154,4 +156,104 @@ func FuzzInstallError(f *testing.F) {
 		}
 		_ = lastLine(output)
 	})
+}
+
+// getpropSeeds are listings that exercise every branch of the parser, led by
+// a slice of a real device's dump.
+func getpropSeeds(f *testing.F) []string {
+	raw, err := os.ReadFile(filepath.Join("testdata", "getprop-sm-a166u1.txt"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	return []string{
+		string(raw),
+		strings.ReplaceAll(string(raw), "\n", "\r\n"),
+		"",
+		"[a]: []\n",
+		"[vendor.gnss.psds]: [[42F3,Mon Dec 14 13:30:17 2026]]\n",
+		"[multi]: [one\ntwo\n[not.a]: [prop\nthree]\n",
+		"[cut]: [half",
+		"[bad name]: [x]\n[]: [y]\n]\n[\n",
+		"[ro.product.model]: [\x1b]52;c;x\x07]\r\r\n",
+	}
+}
+
+func FuzzParseGetprop(f *testing.F) {
+	for _, seed := range getpropSeeds(f) {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, out string) {
+		props := parseGetprop(out)
+		// Each property needs its own line to start on.
+		if lines := strings.Count(out, "\n") + 1; len(props) > lines {
+			t.Fatalf("%d properties from %d lines", len(props), lines)
+		}
+		for key, value := range props {
+			if !LegalPropertyName(key) {
+				t.Fatalf("illegal property name %q", key)
+			}
+			// The value came from between the brackets of this property's
+			// own line, so the output must hold its first line verbatim.
+			first, _, _ := strings.Cut(value, "\n")
+			if !strings.Contains(out, "["+key+"]: ["+first) {
+				t.Fatalf("%s = %q is not in the output", key, value)
+			}
+		}
+	})
+}
+
+// FuzzGetpropRoundTrip formats one property the way getprop does, between two
+// neighbours, and checks the parser reads back exactly that value whenever
+// the listing is unambiguous.
+func FuzzGetpropRoundTrip(f *testing.F) {
+	for _, seed := range []struct{ key, value string }{
+		{"ro.build.version.sdk", "36"},
+		{"ro.build.fingerprint", "samsung/a16xue/a16x:16/BP4A.251205.006/A166U1UESADZI2:user/release-keys"},
+		{"vendor.gnss.psds", "[42F3,Mon Dec 14 13:30:17 2026]"},
+		{"persist.sys.boot.reason.history", "reboot,device_locked_3days,1796922313\nreboot,device_locked_3days,1796574980"},
+		{"nfc.fw.dfl", ""},
+		{"a.b", "\n\n"},
+		{"x", "]: [ ]: ["},
+	} {
+		f.Add(seed.key, seed.value)
+	}
+	f.Fuzz(func(t *testing.T, key, value string) {
+		if !LegalPropertyName(key) || key == "before.prop" || key == "after.prop" || !unambiguousValue(value) {
+			t.Skip()
+		}
+		out := "[before.prop]: [1]\n[" + key + "]: [" + value + "]\n[after.prop]: [2]\n"
+		props := parseGetprop(out)
+		if got, ok := props[key]; !ok || got != value {
+			t.Fatalf("%s = %q (present %v), want %q\noutput: %q", key, got, ok, value, out)
+		}
+		if props["before.prop"] != "1" || props["after.prop"] != "2" {
+			t.Fatalf("neighbours misread: %q", props)
+		}
+	})
+}
+
+// unambiguousValue reports whether getprop's listing of value can only be
+// read one way: no carriage returns (stripped as line endings), and no line
+// break after a line that would already close the value or that would open a
+// new property.
+func unambiguousValue(value string) bool {
+	if strings.Contains(value, "\r") {
+		return false
+	}
+	lines := strings.Split(value, "\n")
+	for i, line := range lines {
+		last := i == len(lines)-1
+		if !last && strings.HasSuffix(line, "]") {
+			return false
+		}
+		if i > 0 {
+			if last {
+				line += "]"
+			}
+			if _, _, ok := propertyStart(line); ok {
+				return false
+			}
+		}
+	}
+	return true
 }
