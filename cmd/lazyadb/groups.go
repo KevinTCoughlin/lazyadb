@@ -67,7 +67,7 @@ func (s *selection) addFlags(fs *flag.FlagSet, verb string) {
 		return nil
 	}
 	fs.Func("g", verb+" the devices of group `NAME` (repeatable, or comma-separated; see lazyadb groups)", group)
-	fs.Func("group", "same as -g", group)
+	fs.Func("group", "the same as -g `NAME`", group)
 }
 
 func splitList(value string) []string {
