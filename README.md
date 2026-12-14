@@ -88,6 +88,13 @@ Early. What works today:
   device that *is* advertising is listed once, under its live address.
 - **Parallel install** — `i` installs an APK to every online device at once,
   with per-device results. One device failing never aborts the others.
+- **getprop diff** — `lazyadb props` reads `getprop` from every device at
+  once and lists only the properties that differ between them, after a
+  curated set that is always shown: manufacturer, model, Android release, API
+  level, security patch, ABIs, build fingerprint, and build type. A device
+  that is unauthorized, offline, or drops part-way through is reported as not
+  read and the rest still are. `-prefix ro.build.` narrows it, `-all` adds the
+  properties every device agrees on, and `-json` is for scripts.
 
 Devices that are `offline` or `unauthorized` are listed with their state but
 not tailed.
@@ -136,7 +143,53 @@ lazyadb --version            # print version, commit, and build date
 lazyadb -adb /opt/adb        # use a specific adb binary
 lazyadb -poll 5s             # re-scan for devices less aggressively
 lazyadb -mouse               # scroll with the mouse wheel
+lazyadb props                # getprop diff across every attached device
+lazyadb props SERIAL SERIAL  # ... across just these devices
+lazyadb props -prefix ro.build.,ro.product. -all   # every build/product property
+lazyadb props -json          # the same report as JSON
 ```
+
+`lazyadb props` on a fleet where one phone is not yet authorized and another
+dropped off wireless debugging part-way through:
+
+```
+2 of 4 devices read
+  192.168.1.40:37155  not read: adb -s 192.168.1.40:37155 shell getprop: exit status 1: error: closed
+  R5CT30XXXXX         SM_A166U1
+  ZY22XXXXXX          not read: unauthorized
+  emulator-5554       sdk_gphone64_arm64
+
+KEY PROPERTIES
+* ro.product.manufacturer
+    R5CT30XXXXX         samsung
+    emulator-5554       Google
+* ro.product.model
+    R5CT30XXXXX         SM-A166U1
+    emulator-5554       sdk_gphone64_arm64
+* ro.build.version.release
+    R5CT30XXXXX         16
+    emulator-5554       15
+* ro.build.version.sdk
+    R5CT30XXXXX         36
+    emulator-5554       35
+  ro.product.cpu.abi  arm64-v8a  (all)
+...
+
+OTHER DIFFERENCES (4)
+* persist.sys.boot.reason.history
+    R5CT30XXXXX         reboot,device_locked_3days,1796922313
+                        reboot,device_locked_3days,1796574980
+    emulator-5554       (unset)
+* ro.debuggable
+    R5CT30XXXXX         0
+    emulator-5554       1
+...
+```
+
+A property one device lacks shows as `(unset)`, which is not the same as an
+empty value (`""`); in the JSON, an unset property has no entry in that
+property's `values`. `props` exits non-zero only when no device could be
+read.
 
 `-mouse` is off by default because once a program takes the mouse, most
 terminals need a modifier (often `shift`) held to drag-select and copy text.
@@ -162,12 +215,13 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 ## Architecture
 
 ```
-cmd/lazyadb      entrypoint and flags
-internal/adb     thin wrapper around the adb binary; no fleet state
-internal/fleet   device set + one logcat tail per device, merged into one channel
-internal/known   remembered wireless devices, persisted as JSON
-internal/logbuf  merged log buffer: trace folding, filtering, level
-internal/ui      Bubble Tea front end
+cmd/lazyadb        entrypoint and flags
+internal/adb       thin wrapper around the adb binary; no fleet state
+internal/fleet     device set + one logcat tail per device, merged into one channel
+internal/known     remembered wireless devices, persisted as JSON
+internal/propdiff  getprop comparison across devices, as text or JSON
+internal/logbuf    merged log buffer: trace folding, filtering, level
+internal/ui        Bubble Tea front end
 ```
 
 `internal/adb` deliberately knows nothing about the fleet, so it stays easy to
@@ -184,7 +238,6 @@ writes are convenient, but `for s in $(adb devices ...)` is a real competitor
 there, so the per-device *reporting* is what matters, not the fan-out itself.
 
 - fan-out `shell`, with output collated per device
-- `getprop` diff across devices (API level, ABI, build fingerprint)
 - device groups and saved selections
 - MCP server so an agent can drive the fleet
 
