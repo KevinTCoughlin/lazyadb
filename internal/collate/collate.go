@@ -261,10 +261,11 @@ func (r Report) WriteText(w io.Writer, maxOutputFlag string) error {
 		statusWidth = max(statusWidth, len(status(d)))
 	}
 	for _, d := range r.Devices {
-		line := fmt.Sprintf("  %-*s  %-*s", serialWidth, d.Serial, statusWidth, status(d))
+		took := ""
 		if d.ran {
-			line += fmt.Sprintf("  %6s", seconds(d.duration))
+			took = seconds(d.duration)
 		}
+		line := fmt.Sprintf("  %-*s  %-*s  %6s", serialWidth, d.Serial, statusWidth, status(d), took)
 		if d.Error != "" && d.Outcome != TimedOut {
 			line += "  " + d.Error
 		}
