@@ -87,9 +87,7 @@ func (c *Client) Shell(ctx context.Context, serial, command string, opts ShellOp
 	}
 	nonce := newNonce()
 	marker := shellMarker(nonce)
-	// "--" ends sh's options, so a command that starts with "-" is run as
-	// a command, as adb shell runs it, rather than read as options to sh.
-	wrapped := "sh -c -- " + shellQuote(command) + `; echo "` + marker + `$?"`
+	wrapped := wrapCommand(command, marker)
 
 	stdout := &capture{limit: limit + maxMarkerLen, tail: maxMarkerLen}
 	stderr := &capture{limit: limit}
@@ -150,6 +148,14 @@ func newNonce() string {
 }
 
 func shellMarker(nonce string) string { return markerPrefix + nonce + ":" }
+
+// wrapCommand is the line Shell has the device's sh run: command in a child
+// sh, then the marker with its exit status. "--" ends the child's options,
+// so a command that starts with "-" is run as a command, as adb shell runs
+// it, rather than read as options to sh.
+func wrapCommand(command, marker string) string {
+	return "sh -c -- " + shellQuote(command) + `; echo "` + marker + `$?"`
+}
 
 // shellQuote quotes s as one word for a POSIX shell. Inside single quotes
 // nothing is special except the closing quote, which is written as '\”.

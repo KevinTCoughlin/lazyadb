@@ -74,7 +74,8 @@ exec sleep 30
 				t.Fatal(err)
 			}
 			select {
-			case <-exited:
+			case err := <-exited:
+				t.Logf("lazyadb exited: %v", err)
 			case <-time.After(10 * time.Second):
 				_ = cmd.Process.Kill()
 				t.Fatalf("lazyadb did not exit on %v", sig)
