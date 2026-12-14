@@ -95,6 +95,13 @@ Early. What works today:
   that is unauthorized, offline, or drops part-way through is reported as not
   read and the rest still are. `-prefix ro.build.` narrows it, `-all` adds the
   properties every device agrees on, and `-json` is for scripts.
+- **Fan-out shell** — `lazyadb shell CMD` runs one command on every device at
+  once and reports per device: its exit status and how long it took, then
+  the output, with devices that printed the same thing (and exited the same
+  way) shown once under the list of those devices, then a count of ok,
+  failed, and unreachable devices. The exit status is the command's own on
+  every device, including ones too old for adb to pass it on. `-json` is for
+  scripts.
 
 Devices that are `offline` or `unauthorized` are listed with their state but
 not tailed.
@@ -147,6 +154,10 @@ lazyadb props                # getprop diff across every attached device
 lazyadb props SERIAL SERIAL  # ... across just these devices
 lazyadb props -prefix ro.build.,ro.product. -all   # every build/product property
 lazyadb props -json          # the same report as JSON
+lazyadb shell getprop ro.build.version.sdk          # run on every device
+lazyadb shell 'dumpsys battery | grep level'        # pipes run on the device
+lazyadb shell -s SERIAL,SERIAL -timeout 2m CMD      # just these devices
+lazyadb shell -json CMD                             # the report as JSON
 ```
 
 `lazyadb props` on a fleet where one phone is not yet authorized and another
@@ -191,6 +202,58 @@ empty value (`""`); in the JSON, an unset property has no entry in that
 property's `values`. `props` exits non-zero only when no device could be
 read.
 
+`lazyadb shell getprop ro.build.version.sdk` on the same fleet. The device
+lines come first, then the output once per distinct result, then the
+summary:
+
+```
+  192.168.1.40:37155  unreachable   0.30s  adb -s 192.168.1.40:37155 shell: exit status 1: error: closed
+  R5CT30XXXXX         exit 0        0.06s
+  ZY22XXXXXX          unreachable          unauthorized
+  emulator-5554       exit 0        0.00s
+  emulator-5556       exit 0        0.00s
+
+==> emulator-5554, emulator-5556 (exit 0) <==
+35
+
+==> R5CT30XXXXX (exit 0) <==
+36
+
+3 ok, 0 failed, 2 unreachable (5 devices, 0.30s)
+```
+
+How `shell` behaves at the edges:
+
+- **The command** is one string for the device's `sh`, as with `adb shell`:
+  the words are joined with spaces, so quote pipes, redirections, and `$`
+  to keep them from your own shell. Flags end at the first word of the
+  command, so `lazyadb shell ls -l` passes `-l` to `ls`.
+- **Exit status** comes from the command itself. lazyadb runs it in a child
+  `sh -c` and has the outer shell print `$?` behind a one-off marker, so it
+  is right on devices before Android 7.0 too, where `adb shell` always exits
+  0. A device whose connection drops before the status arrives is
+  *unreachable*, and keeps whatever output it had sent.
+- **stdin** is not forwarded: the command reads end-of-file.
+- **Output** is capped per device at `-max-output` bytes (64 KiB) of stdout,
+  and the same of stderr; the rest is counted, and a marker says how much
+  was left out. stderr is shown under `[stderr]`; a device without the
+  shell protocol merges it into stdout. CRLF line endings from older
+  devices become LF, and control characters are shown, not obeyed. Output
+  that is not text (a NUL byte, or not UTF-8) is reported by size and
+  SHA-256; fetch the bytes themselves with `adb exec-out`.
+- **Timeouts** are per device (`-timeout`, 30s; `0` for none). On a device
+  without the shell protocol the command may keep running after lazyadb
+  gives up on it.
+- **Exit status of lazyadb**: 0 when the command exited 0 on every device
+  that could be reached, 1 when it failed or timed out on any of them or
+  when no device could be reached. As with `props`, an unreachable device is
+  reported but does not on its own fail the run.
+
+In the JSON, each device has its `outcome` (`ok`, `failed`, `unreachable`,
+`timeout`, `canceled`), `exit_code` (`null` when unknown), `duration_ms`,
+and `stdout`/`stderr` with their text, byte count, and whether they were
+truncated; `groups` lists the devices with identical results.
+
 `-mouse` is off by default because once a program takes the mouse, most
 terminals need a modifier (often `shift`) held to drag-select and copy text.
 
@@ -220,6 +283,7 @@ internal/adb       thin wrapper around the adb binary; no fleet state
 internal/fleet     device set + one logcat tail per device, merged into one channel
 internal/known     remembered wireless devices, persisted as JSON
 internal/propdiff  getprop comparison across devices, as text or JSON
+internal/collate   per-device report of one shell command, as text or JSON
 internal/logbuf    merged log buffer: trace folding, filtering, level
 internal/ui        Bubble Tea front end
 ```
@@ -237,7 +301,6 @@ their keep, because they are genuinely awkward to do in a shell loop. Fan-out
 writes are convenient, but `for s in $(adb devices ...)` is a real competitor
 there, so the per-device *reporting* is what matters, not the fan-out itself.
 
-- fan-out `shell`, with output collated per device
 - device groups and saved selections
 - MCP server so an agent can drive the fleet
 

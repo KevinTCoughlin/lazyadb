@@ -1,9 +1,11 @@
 package adb
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -256,4 +258,81 @@ func unambiguousValue(value string) bool {
 		}
 	}
 	return true
+}
+
+// FuzzParseExitMarker checks the reader of the exit-status line Shell
+// appends: whatever the device printed, a status it finds is a real marker
+// line at the very end, and the command's own output is left whole.
+func FuzzParseExitMarker(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"36\n" + testMarker + "0\n",
+		"hi" + testMarker + "3\n",
+		"36\r\r\n" + testMarker + "127\r\r\n",
+		testMarker + "0\nlate\n",
+		testMarker,
+		markerPrefix + "ffffffffffffffff:0\n",
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, out []byte) {
+		at, code, ok := parseExitMarker(out, testMarker)
+		if !ok {
+			return
+		}
+		if at < 0 || at > len(out) || !strings.HasPrefix(string(out[at:]), testMarker) {
+			t.Fatalf("marker at %d in %q", at, out)
+		}
+		if code < 0 || code > 999 {
+			t.Fatalf("code %d", code)
+		}
+		if strings.Contains(string(out[at+len(testMarker):]), testMarker) {
+			t.Fatalf("a later marker was passed over in %q", out)
+		}
+		if !strings.HasSuffix(string(out), "\n") {
+			t.Fatalf("status read from %q, which does not end its line", out)
+		}
+	})
+}
+
+// FuzzShellCapture writes any output, followed by the marker Shell's
+// wrapper prints, through the capture in any chunk size and with any cap,
+// and checks that the exit status, the output's length, and its first bytes
+// all come back exactly.
+func FuzzShellCapture(f *testing.F) {
+	f.Add([]byte("36\n"), uint8(0), uint16(3), uint8(1), false)
+	f.Add([]byte("hi"), uint8(3), uint16(1), uint8(7), true)
+	f.Add([]byte(strings.Repeat("x", 300)), uint8(255), uint16(100), uint8(13), false)
+	f.Add([]byte(testMarker+"9\n"), uint8(1), uint16(64), uint8(2), false)
+	f.Fuzz(func(t *testing.T, body []byte, code uint8, limit uint16, chunk uint8, pty bool) {
+		lim := int(limit)%4096 + 1
+		step := int(chunk)%64 + 1
+		ending := "\n"
+		if pty {
+			ending = "\r\n"
+		}
+		stream := append(append([]byte{}, body...), testMarker+strconv.Itoa(int(code))+ending...)
+		c := &capture{limit: lim + maxMarkerLen, tail: maxMarkerLen}
+		for s := stream; len(s) > 0; {
+			k := min(step, len(s))
+			if n, err := c.Write(s[:k]); n != k || err != nil {
+				t.Fatalf("Write = %d, %v", n, err)
+			}
+			s = s[k:]
+		}
+		kept, total, got, ok := c.split(testMarker)
+		if !ok || got != int(code) || total != int64(len(body)) {
+			t.Fatalf("split = %d bytes, code %d, %v; want %d, %d", total, got, ok, len(body), code)
+		}
+		if n := min(len(body), lim); !bytes.Equal(kept[:n], body[:n]) {
+			t.Fatalf("kept %q, want a prefix of %q", kept, body)
+		}
+		o := makeOutput(kept, total, lim)
+		if o.Kept != min(len(body), lim) || o.Bytes != int64(len(body)) {
+			t.Fatalf("output %+v for %d bytes with cap %d", o, len(body), lim)
+		}
+		if strings.ContainsFunc(o.Text, func(r rune) bool { return r < 0x20 && r != '\n' && r != '\t' }) {
+			t.Fatalf("control character in %q", o.Text)
+		}
+	})
 }

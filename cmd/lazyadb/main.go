@@ -61,6 +61,7 @@ var errUsage = errors.New("usage")
 
 const usage = `usage: lazyadb [flags]               open the fleet TUI
        lazyadb [flags] props [...]   diff getprop across devices (lazyadb props -h)
+       lazyadb [flags] shell CMD     run CMD on every device, report per device (lazyadb shell -h)
 
 Flags:
 `
@@ -115,6 +116,8 @@ func run() error {
 		switch flag.Arg(0) {
 		case "props":
 			return runProps(ctx, client, flag.Args()[1:], os.Stdout, os.Stderr)
+		case "shell":
+			return runShell(ctx, client, flag.Args()[1:], os.Stdout, os.Stderr)
 		default:
 			flag.Usage()
 			return fmt.Errorf("unknown command %q", flag.Arg(0))
