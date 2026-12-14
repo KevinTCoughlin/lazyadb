@@ -29,7 +29,10 @@ const (
 	wheelStep = 3
 )
 
-var errNoTargets = errors.New("no online devices to install to")
+var (
+	errNoTargets      = errors.New("no online devices to install to")
+	errInstallRunning = errors.New("an install is still running: esc cancels it")
+)
 
 type devicesMsg struct {
 	devices []adb.Device
@@ -411,6 +414,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.openPrompt(modeFilter)
 		m.input.SetValue(m.filter)
 	case "i":
+		// A second run would replace the first on screen, leaving it
+		// installing out of reach of esc and racing the new one.
+		if m.install != nil && !m.installComplete() {
+			m.installErr = errInstallRunning
+			return m, nil
+		}
 		if len(m.installTargets()) == 0 {
 			m.installErr = errNoTargets
 			return m, nil
