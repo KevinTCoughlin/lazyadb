@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,46 +27,68 @@ type PropsResult struct {
 // not asked at all. timeout bounds each device (<= 0 means none);
 // concurrency caps simultaneous reads (<= 0 means one per device).
 func (f *Fleet) Props(ctx context.Context, devices []adb.Device, timeout time.Duration, concurrency int) []PropsResult {
+	devices = sortedBySerial(devices)
 	results := make([]PropsResult, len(devices))
-	for i, d := range devices {
-		results[i].Device = d
-	}
-	sort.SliceStable(results, func(i, j int) bool { return results[i].Device.Serial < results[j].Device.Serial })
+	forEachDevice(ctx, devices, timeout, concurrency, func(ctx context.Context, i int, skip error) {
+		r := &results[i]
+		r.Device = devices[i]
+		if skip != nil {
+			r.Err = skip
+			return
+		}
+		r.Props, r.Err = f.client.Getprop(ctx, r.Device.Serial)
+		if r.Err != nil && ctx.Err() != nil {
+			r.Err = fmt.Errorf("adb -s %s shell getprop: %w", r.Device.Serial, ctx.Err())
+		}
+	})
+	return results
+}
 
-	if concurrency <= 0 || concurrency > len(results) {
-		concurrency = max(len(results), 1)
+// sortedBySerial returns a copy of devices in serial order, the order every
+// fan-out reports in.
+func sortedBySerial(devices []adb.Device) []adb.Device {
+	sorted := slices.Clone(devices)
+	slices.SortStableFunc(sorted, func(a, b adb.Device) int { return strings.Compare(a.Serial, b.Serial) })
+	return sorted
+}
+
+// forEachDevice is the fan-out behind Props and Shell. It calls do once for
+// every device, in parallel, and returns when all of them have returned.
+//
+// For a device that is not online, do gets skip set to its state
+// ("unauthorized", "offline", "not attached"), which says it all; it is not
+// worth asking. The same goes for a device still waiting for one of the
+// concurrency slots when ctx is cancelled: skip is ctx's error. Otherwise
+// skip is nil and ctx is bounded by timeout (<= 0 means no bound).
+// concurrency caps how many devices run at once (<= 0 means all of them).
+func forEachDevice(ctx context.Context, devices []adb.Device, timeout time.Duration, concurrency int,
+	do func(ctx context.Context, i int, skip error)) {
+	if concurrency <= 0 || concurrency > len(devices) {
+		concurrency = max(len(devices), 1)
 	}
 	slots := make(chan struct{}, concurrency)
 
 	var wg sync.WaitGroup
-	for i := range results {
-		r := &results[i]
-		if !r.Device.Online() {
-			// The state says it all: "unauthorized", "offline".
-			r.Err = errors.New(r.Device.State)
+	for i, d := range devices {
+		if !d.Online() {
+			do(ctx, i, errors.New(d.State))
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			case <-ctx.Done():
-				r.Err = ctx.Err()
+				do(ctx, i, ctx.Err())
 				return
 			}
-			readCtx, cancel := ctx, context.CancelFunc(func() {})
+			runCtx, cancel := ctx, context.CancelFunc(func() {})
 			if timeout > 0 {
-				readCtx, cancel = context.WithTimeout(ctx, timeout)
+				runCtx, cancel = context.WithTimeout(ctx, timeout)
 			}
 			defer cancel()
-			r.Props, r.Err = f.client.Getprop(readCtx, r.Device.Serial)
-			if r.Err != nil && readCtx.Err() != nil {
-				r.Err = fmt.Errorf("adb -s %s shell getprop: %w", r.Device.Serial, readCtx.Err())
-			}
-		}()
+			do(runCtx, i, nil)
+		})
 	}
 	wg.Wait()
-	return results
 }
