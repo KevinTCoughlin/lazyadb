@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
@@ -1003,18 +1004,14 @@ func stateLabel(d adb.Device) string {
 	return d.State
 }
 
+// truncate fits s into width terminal cells, ending it with "…" when it has
+// to cut. It counts cells, not runes: a wide character such as 测 or 📱 takes
+// two, so a device label or log frame never spills out of its panel.
 func truncate(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	if lipgloss.Width(s) <= width {
-		return s
-	}
-	runes := []rune(s)
-	if len(runes) <= width {
-		return s
-	}
-	return string(runes[:max(0, width-1)]) + "…"
+	return ansi.Truncate(s, width, "…")
 }
 
 // truncateStyled trims a string that already carries ANSI styling, which
