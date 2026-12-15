@@ -38,6 +38,13 @@ type Store struct {
 
 	mu      sync.Mutex
 	devices map[string]Device
+
+	// saveMu serializes save from snapshot to rename. Without it, two
+	// concurrent writers (a Forget from a tea.Cmd goroutine and a Remember
+	// from Update) can rename in the opposite order to the one they read
+	// the map in, leaving the older snapshot on disk and losing the other
+	// change.
+	saveMu sync.Mutex
 }
 
 // DefaultPath is where the store lives when none is configured.
@@ -128,6 +135,8 @@ func (s *Store) save() error {
 	if s.path == "" {
 		return nil
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
 	}

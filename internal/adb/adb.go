@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -228,7 +229,10 @@ func (s *Stream) Scan(fn func(string)) error {
 	}
 	err := scanner.Err()
 	waitErr := s.cmd.Wait()
-	if err != nil {
+	// Close shuts the pipe under a blocked read, which surfaces here as
+	// os.ErrClosed. That is the documented way to stop a stream, not a
+	// read failure.
+	if err != nil && !errors.Is(err, os.ErrClosed) {
 		return err
 	}
 	// A killed subprocess is the normal shutdown path, not a failure.

@@ -1,0 +1,346 @@
+package adb
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// scriptADB writes a fake adb that records its arguments, one per line, to
+// the returned log file and then runs body.
+func scriptADB(t *testing.T, body string) (bin, argLog string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	dir := t.TempDir()
+	bin = filepath.Join(dir, "adb")
+	argLog = filepath.Join(dir, "args")
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '" + argLog + "'; done\n" + body + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, argLog
+}
+
+func readArgs(t *testing.T, argLog string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(argLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+}
+
+func TestNewDefaultsToADBOnPath(t *testing.T) {
+	if got := New("").Binary; got != DefaultBinary {
+		t.Errorf("New(\"\").Binary = %q, want %q", got, DefaultBinary)
+	}
+}
+
+func TestPing(t *testing.T) {
+	ctx := context.Background()
+
+	err := New(filepath.Join(t.TempDir(), "no-such-adb")).Ping(ctx)
+	if err == nil || !strings.Contains(err.Error(), "adb not found") {
+		t.Errorf("missing binary: err = %v", err)
+	}
+
+	bin, args := scriptADB(t, "exit 0")
+	if err := New(bin).Ping(ctx); err != nil {
+		t.Errorf("Ping = %v", err)
+	}
+	if got := readArgs(t, args); !slices.Equal(got, []string{"start-server"}) {
+		t.Errorf("args = %q", got)
+	}
+
+	bin, _ = scriptADB(t, `echo "* daemon failed to start" >&2; exit 1`)
+	err = New(bin).Ping(ctx)
+	if err == nil || !strings.Contains(err.Error(), "start-server") || !strings.Contains(err.Error(), "daemon failed to start") {
+		t.Errorf("failing server: err = %v, want adb's reason", err)
+	}
+}
+
+func TestDevices(t *testing.T) {
+	bin, args := scriptADB(t, `printf 'List of devices attached\r\nR5CT30 device usb:1-1 product:a model:Galaxy_A16 device:a transport_id:3\r\n10.0.0.5:5555\toffline transport_id:4\r\n'`)
+	got, err := New(bin).Devices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := readArgs(t, args); !slices.Equal(a, []string{"devices", "-l"}) {
+		t.Errorf("args = %q", a)
+	}
+	want := []Device{
+		{Serial: "R5CT30", State: "device", Model: "Galaxy_A16", Product: "a", Device: "a", TransportID: "3"},
+		{Serial: "10.0.0.5:5555", State: "offline", TransportID: "4"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Devices = %+v\nwant %+v", got, want)
+	}
+}
+
+func TestDevicesErrorCarriesStderr(t *testing.T) {
+	// The reason is cleaned before it reaches the terminal.
+	bin, _ := scriptADB(t, `printf 'cannot connect to daemon\033[2J\n' >&2; exit 1`)
+	_, err := New(bin).Devices(context.Background())
+	if err == nil {
+		t.Fatal("Devices succeeded")
+	}
+	if !strings.Contains(err.Error(), "cannot connect to daemon") || strings.Contains(err.Error(), "\033") {
+		t.Errorf("err = %q, want adb's reason without the escape", err)
+	}
+}
+
+func TestInstallArguments(t *testing.T) {
+	bin, args := scriptADB(t, `echo "Performing Streamed Install"; echo Success`)
+	out, err := New(bin).Install(context.Background(), "R5CT30", "/tmp/app.apk", InstallOptions{Reinstall: true, ExtraArgs: []string{"-g", "-d"}})
+	if err != nil {
+		t.Fatalf("Install = %v", err)
+	}
+	if !strings.HasSuffix(out, "Success") {
+		t.Errorf("output = %q", out)
+	}
+	want := []string{"-s", "R5CT30", "install", "-r", "-g", "-d", "/tmp/app.apk"}
+	if got := readArgs(t, args); !slices.Equal(got, want) {
+		t.Errorf("args = %q, want %q", got, want)
+	}
+}
+
+func TestInstallFailureOnStdoutWithZeroExit(t *testing.T) {
+	bin, args := scriptADB(t, `echo "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"`)
+	_, err := New(bin).Install(context.Background(), "s", "a.apk", InstallOptions{})
+	if err == nil || !strings.Contains(err.Error(), "INSTALL_FAILED_VERSION_DOWNGRADE") {
+		t.Errorf("err = %v", err)
+	}
+	if got := readArgs(t, args); slices.Contains(got, "-r") {
+		t.Errorf("args %q carry -r without Reinstall", got)
+	}
+}
+
+func TestInstallFailureOnStderr(t *testing.T) {
+	// adb install mixes streams; CombinedOutput keeps the reason either way.
+	bin, _ := scriptADB(t, `echo "adb: failed to install a.apk: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]" >&2; exit 1`)
+	out, err := New(bin).Install(context.Background(), "s", "a.apk", InstallOptions{})
+	if err == nil || !strings.Contains(err.Error(), "INSUFFICIENT_STORAGE") {
+		t.Errorf("err = %v", err)
+	}
+	if !strings.Contains(out, "INSUFFICIENT_STORAGE") {
+		t.Errorf("output = %q, want adb's text for the detail view", out)
+	}
+}
+
+func TestLogcatStreamsCleanLines(t *testing.T) {
+	bin, args := scriptADB(t, `printf 'I/ActivityManager( 123): start\r\nE/Bad( 1): \033]52;c;x\007boom\n'`)
+	stream, err := New(bin).Logcat(context.Background(), "R5CT30", "-T", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Close() }()
+
+	var lines []string
+	if err := stream.Scan(func(line string) { lines = append(lines, line) }); err != nil {
+		t.Fatalf("Scan = %v", err)
+	}
+	if len(lines) != 2 || strings.ContainsAny(strings.Join(lines, ""), "\033\007\r") {
+		t.Errorf("lines = %q, want two lines with control characters neutralised", lines)
+	}
+	want := []string{"-s", "R5CT30", "logcat", "-v", "brief", "-T", "1"}
+	if got := readArgs(t, args); !slices.Equal(got, want) {
+		t.Errorf("args = %q, want %q", got, want)
+	}
+}
+
+func TestLogcatEndsCleanlyWhenADBExitsNonZero(t *testing.T) {
+	// A device unplugged mid-stream makes adb exit 1. The stream just ends;
+	// the fleet notices the device is gone on its next refresh.
+	bin, _ := scriptADB(t, `echo "I/x( 1): last"; echo "error: device offline" >&2; exit 1`)
+	stream, err := New(bin).Logcat(context.Background(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := stream.Scan(func(string) { n++ }); err != nil {
+		t.Errorf("Scan = %v, want nil at end of stream", err)
+	}
+	if n != 1 {
+		t.Errorf("got %d lines, want 1", n)
+	}
+}
+
+func TestLogcatCloseStopsAHungStream(t *testing.T) {
+	bin, _ := scriptADB(t, `echo "I/x( 1): first"; exec sleep 30`)
+	stream, err := New(bin).Logcat(context.Background(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- stream.Scan(func(string) {
+			select {
+			case first <- struct{}{}:
+			default:
+			}
+		})
+	}()
+	select {
+	case <-first:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no line from the stream")
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatalf("second Close = %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Scan after Close = %v, want nil", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Scan did not return after Close")
+	}
+}
+
+func TestLogcatStartFailure(t *testing.T) {
+	_, err := New(filepath.Join(t.TempDir(), "missing")).Logcat(context.Background(), "s")
+	if err == nil || !strings.Contains(err.Error(), "logcat") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestLogcatDump(t *testing.T) {
+	bin, args := scriptADB(t, `printf '12-15 10:00:00.000 I/a( 1): one\r\n\r\n12-15 10:00:01.000 W/b( 2): two\r\n'`)
+	got, err := New(bin).LogcatDump(context.Background(), "s", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !strings.HasSuffix(got[0], "one") || !strings.HasSuffix(got[1], "two") {
+		t.Errorf("lines = %q", got)
+	}
+	// A zero or negative count still asks for one line: -t 0 is an adb error.
+	want := []string{"-s", "s", "logcat", "-d", "-t", "1", "-v", "time"}
+	if a := readArgs(t, args); !slices.Equal(a, want) {
+		t.Errorf("args = %q, want %q", a, want)
+	}
+
+	bin, _ = scriptADB(t, `echo "adb: device 's' not found" >&2; exit 1`)
+	_, err = New(bin).LogcatDump(context.Background(), "s", 50)
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("err = %v, want adb's reason", err)
+	}
+}
+
+func TestMDNSServicesAndCheck(t *testing.T) {
+	ctx := context.Background()
+	bin, _ := scriptADB(t, `case "$2" in
+services) printf 'List of discovered mdns services\nadb-ABC-xyz\t_adb-tls-connect._tcp\t10.0.0.5:37000\n' ;;
+check) echo "mdns daemon version [Openscreen discovery 0.0.0]" ;;
+esac`)
+	c := New(bin)
+	svcs, err := c.MDNSServices(ctx)
+	if err != nil || len(svcs) != 1 || svcs[0].DeviceID() != "ABC" || !svcs[0].Connectable() {
+		t.Errorf("MDNSServices = %+v, %v", svcs, err)
+	}
+	if v, err := c.MDNSCheck(ctx); err != nil || !strings.Contains(v, "Openscreen") {
+		t.Errorf("MDNSCheck = %q, %v", v, err)
+	}
+
+	bin, _ = scriptADB(t, `echo "error: no mdns" >&2; exit 1`)
+	c = New(bin)
+	if _, err := c.MDNSServices(ctx); err == nil || !strings.Contains(err.Error(), "mdns services") {
+		t.Errorf("MDNSServices err = %v", err)
+	}
+	if _, err := c.MDNSCheck(ctx); err == nil || !strings.Contains(err.Error(), "mdns check") {
+		t.Errorf("MDNSCheck err = %v", err)
+	}
+}
+
+func TestPair(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name, body, wantErr string
+	}{
+		{"success", `echo "Successfully paired to 10.0.0.5:41000 [guid=adb-ABC-xyz]"`, ""},
+		// adb pair exits 0 on a wrong code; the text is the only signal.
+		{"wrong code, exit 0", `echo "Failed: Wrong password or connection was dropped."`, "Wrong password"},
+		{"silent exit 0", `exit 0`, "pairing failed"},
+		{"exit 1 with reason on stderr", `echo "Failed: Unable to start pairing client." >&2; exit 1`, "Unable to start pairing client"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bin, args := scriptADB(t, tc.body)
+			_, err := New(bin).Pair(ctx, "10.0.0.5:41000", "123456")
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Pair = %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+			if got := readArgs(t, args); !slices.Equal(got, []string{"pair", "10.0.0.5:41000", "123456"}) {
+				t.Errorf("args = %q", got)
+			}
+		})
+	}
+}
+
+func TestConnect(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name, body, wantErr string
+	}{
+		{"connected", `echo "connected to 10.0.0.5:37000"`, ""},
+		{"already connected", `echo "already connected to 10.0.0.5:37000"`, ""},
+		{"failed, exit 0", `echo "failed to connect to '10.0.0.5:37000': Connection refused"`, "Connection refused"},
+		{"cannot connect, exit 0", `echo "cannot connect to 10.0.0.5:37000: No route to host"`, "No route to host"},
+		{"exit 1 with reason on stderr", `echo "error: unknown host service" >&2; exit 1`, "unknown host service"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bin, _ := scriptADB(t, tc.body)
+			_, err := New(bin).Connect(ctx, "10.0.0.5:37000")
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Connect = %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestDisconnect(t *testing.T) {
+	bin, args := scriptADB(t, `echo "disconnected 10.0.0.5:37000"`)
+	if err := New(bin).Disconnect(context.Background(), "10.0.0.5:37000"); err != nil {
+		t.Errorf("Disconnect = %v", err)
+	}
+	if got := readArgs(t, args); !slices.Equal(got, []string{"disconnect", "10.0.0.5:37000"}) {
+		t.Errorf("args = %q", got)
+	}
+	bin, _ = scriptADB(t, `echo "error: no such device '10.0.0.5:37000'" >&2; exit 1`)
+	if err := New(bin).Disconnect(context.Background(), "10.0.0.5:37000"); err == nil || !strings.Contains(err.Error(), "no such device") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestOutputHonoursContext(t *testing.T) {
+	bin, _ := scriptADB(t, `exec sleep 30`)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := New(bin).Devices(ctx); err == nil {
+		t.Error("Devices succeeded past its deadline")
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("Devices took %v after its context expired", elapsed)
+	}
+}
