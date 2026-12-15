@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"rsc.io/qr"
 
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
@@ -147,5 +148,54 @@ func TestQRDoneSuccessRemembersDevice(t *testing.T) {
 	devices := store.List()
 	if len(devices) != 1 || devices[0].DeviceID != "DEV123" || devices[0].Addr != "10.0.0.5:42137" {
 		t.Errorf("store = %+v, want DEV123 at its connect address", devices)
+	}
+}
+
+// A code that cannot be made is reported in the panel's status bar, and no
+// attempt is left waiting. A retry with p first stops the attempt on screen.
+func TestQRCodeThatCannotBeMadeIsReported(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		pairing func() (fleet.QRPairing, error)
+		want    string
+	}{
+		{"no secret", func() (fleet.QRPairing, error) {
+			return fleet.QRPairing{}, errors.New("generate pairing secret: no entropy")
+		}, "generate pairing secret: no entropy"},
+		// Longer than the largest QR code holds.
+		{"no code", func() (fleet.QRPairing, error) {
+			return fleet.QRPairing{Name: strings.Repeat("n", 3000), Password: "p"}, nil
+		}, "encode QR code"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := pairModel(t, nil)
+			next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+			m = next.(Model)
+			cancelled := false
+			m.qr.cancel = func() { cancelled = true }
+
+			m.newQRPairing = tc.pairing
+			next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+			m = next.(Model)
+			if cmd != nil || m.qr != nil {
+				t.Errorf("a failed code left an attempt: cmd=%v qr=%+v", cmd != nil, m.qr)
+			}
+			if !cancelled {
+				t.Error("the attempt on screen was not stopped")
+			}
+			if bar := ansi.Strip(m.pairStatusBar()); !strings.Contains(bar, tc.want) {
+				t.Errorf("status bar %q lacks %q", bar, tc.want)
+			}
+
+			// Once codes can be made again, p shows one and clears the error.
+			m.newQRPairing = fleet.NewQRPairing
+			next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+			if m = next.(Model); m.qr == nil || m.pairErr != nil {
+				t.Errorf("retry: qr=%v pairErr=%v", m.qr != nil, m.pairErr)
+			}
+			m.cancelQR()
+		})
 	}
 }

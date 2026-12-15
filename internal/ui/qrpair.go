@@ -92,7 +92,7 @@ func (m Model) startQR() (Model, tea.Cmd) {
 	m.pairErr = nil
 	m.pairResult = nil
 
-	pairing, err := fleet.NewQRPairing()
+	pairing, err := m.newQRPairing()
 	if err != nil {
 		m.pairErr = err
 		return m, nil

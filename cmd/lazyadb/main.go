@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -43,8 +44,15 @@ func versionLine() string {
 // buildInfo is the version, commit, and build date: the release -ldflags,
 // or failing those the module and VCS data Go recorded.
 func buildInfo() (v, c, d string) {
+	info, _ := debug.ReadBuildInfo()
+	return buildInfoFrom(info)
+}
+
+// buildInfoFrom is buildInfo over Go's record of the build, which is nil
+// when the binary carries none.
+func buildInfoFrom(info *debug.BuildInfo) (v, c, d string) {
 	v, c, d = version, commit, date
-	if info, ok := debug.ReadBuildInfo(); ok {
+	if info != nil {
 		if v == "dev" && info.Main.Version != "" && info.Main.Version != "(devel)" {
 			v = info.Main.Version
 		}
@@ -85,7 +93,7 @@ Flags:
 `
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		if errors.Is(err, errUsage) {
 			os.Exit(2)
 		}
@@ -107,29 +115,41 @@ func loadKnown(path string) (*known.Store, error) {
 	return known.Load(path)
 }
 
-func run() error {
-	binary := flag.String("adb", "", "path to the adb binary (default: adb on PATH)")
-	poll := flag.Duration("poll", 2*time.Second, "how often to re-scan for attached devices")
-	buffer := flag.Int("buffer", 4096, "merged log channel buffer; lines are dropped when the UI falls behind")
-	reinstall := flag.Bool("reinstall", true, "pass -r when installing, keeping app data")
-	installArgs := flag.String("install-args", "", "extra space-separated flags for adb install, e.g. \"-g -d\"")
-	jobs := flag.Int("jobs", 0, "max simultaneous installs; 0 means one per device")
-	knownPath := flag.String("known", "", "path to the known wireless devices file (default: user config dir)")
-	groupsFile := flag.String("groups-file", "", "path to the device groups file (default: groups.toml in the user config dir)")
-	mouse := flag.Bool("mouse", false, "scroll with the mouse wheel; most terminals then need a modifier (often shift) to select text")
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Usage = func() {
-		_, _ = fmt.Fprint(flag.CommandLine.Output(), usage)
-		flag.PrintDefaults()
+// run is lazyadb with its arguments (after the program name) and standard
+// streams. tui adds options to the TUI's program, so a test can hand it
+// keys and a screen; lazyadb itself passes none, which keeps Bubble Tea's
+// own terminal handling.
+func run(args []string, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Writer, tui ...tea.ProgramOption) error {
+	flags := flag.NewFlagSet("lazyadb", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	binary := flags.String("adb", "", "path to the adb binary (default: adb on PATH)")
+	poll := flags.Duration("poll", 2*time.Second, "how often to re-scan for attached devices")
+	buffer := flags.Int("buffer", 4096, "merged log channel buffer; lines are dropped when the UI falls behind")
+	reinstall := flags.Bool("reinstall", true, "pass -r when installing, keeping app data")
+	installArgs := flags.String("install-args", "", "extra space-separated flags for adb install, e.g. \"-g -d\"")
+	jobs := flags.Int("jobs", 0, "max simultaneous installs; 0 means one per device")
+	knownPath := flags.String("known", "", "path to the known wireless devices file (default: user config dir)")
+	groupsFile := flags.String("groups-file", "", "path to the device groups file (default: groups.toml in the user config dir)")
+	mouse := flags.Bool("mouse", false, "scroll with the mouse wheel; most terminals then need a modifier (often shift) to select text")
+	showVersion := flags.Bool("version", false, "print version and exit")
+	flags.Usage = func() {
+		_, _ = fmt.Fprint(flags.Output(), usage)
+		flags.PrintDefaults()
 	}
-	flag.Parse()
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		// The flag package has already printed the problem and the usage.
+		return errUsage
+	}
 	if *showVersion {
-		fmt.Println(versionLine())
+		_, _ = fmt.Fprintln(stdout, versionLine())
 		return nil
 	}
 
 	client := adb.New(*binary)
-	if flag.NArg() > 0 {
+	if flags.NArg() > 0 {
 		ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
 		defer stop()
 		groupsPath := *groupsFile
@@ -138,18 +158,19 @@ func run() error {
 			// if a command then needs the file.
 			groupsPath, _ = groups.DefaultPath()
 		}
-		switch flag.Arg(0) {
+		rest := flags.Args()[1:]
+		switch flags.Arg(0) {
 		case "props":
-			return runProps(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
+			return runProps(ctx, client, groupsPath, rest, stdout, stderr)
 		case "shell":
-			return runShell(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
+			return runShell(ctx, client, groupsPath, rest, stdout, stderr)
 		case "groups":
-			return runGroups(ctx, client, groupsPath, flag.Args()[1:], os.Stdout, os.Stderr)
+			return runGroups(ctx, client, groupsPath, rest, stdout, stderr)
 		case "mcp":
-			return runMCP(ctx, client, groupsPath, flag.Args()[1:], os.Stdin, os.Stdout, os.Stderr)
+			return runMCP(ctx, client, groupsPath, rest, stdin, stdout, stderr)
 		default:
-			flag.Usage()
-			return fmt.Errorf("unknown command %q", flag.Arg(0))
+			flags.Usage()
+			return fmt.Errorf("unknown command %q", flags.Arg(0))
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -171,13 +192,14 @@ func run() error {
 	// session, so it is reported and otherwise ignored.
 	store, err := loadKnown(*knownPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "lazyadb:", err)
+		_, _ = fmt.Fprintln(stderr, "lazyadb:", err)
 	}
 
 	programOpts := []tea.ProgramOption{tea.WithAltScreen()}
 	if *mouse {
 		programOpts = append(programOpts, tea.WithMouseCellMotion())
 	}
+	programOpts = append(programOpts, tui...)
 	program := tea.NewProgram(ui.New(ctx, f, *poll, opts, *jobs, store), programOpts...)
 	if _, err := program.Run(); err != nil {
 		return err

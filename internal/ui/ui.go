@@ -102,8 +102,12 @@ type Model struct {
 	installJobs int
 	installErr  error
 
-	store        *known.Store
-	reconnected  []fleet.ReconnectResult
+	store       *known.Store
+	reconnected []fleet.ReconnectResult
+	// unreachable are the known devices startup could not reattach, for
+	// the main screen's status bar. Each leaves the list when it connects
+	// or is forgotten, and esc dismisses the rest.
+	unreachable  []fleet.ReconnectResult
 	pairPanel    bool
 	pairBusy     bool
 	services     []adb.MDNSService
@@ -115,6 +119,9 @@ type Model struct {
 	// attempts so a cancelled one's result is recognisably stale.
 	qr    *qrState
 	qrSeq int
+	// newQRPairing makes the name and password for a QR attempt. It is
+	// fleet.NewQRPairing; a test swaps it to see a failure reported.
+	newQRPairing func() (fleet.QRPairing, error)
 	// discoverSeq numbers openings of the pairing panel, so a timer left
 	// over from an earlier opening stops instead of sweeping alongside the
 	// current one.
@@ -136,16 +143,17 @@ func New(ctx context.Context, f *fleet.Fleet, interval time.Duration, installOpt
 	}
 
 	return Model{
-		input:       input,
-		fleet:       f,
-		ctx:         ctx,
-		interval:    interval,
-		allDevices:  true,
-		installOpts: installOpts,
-		installJobs: installJobs,
-		store:       store,
-		logs:        logbuf.New(maxBufferedLines),
-		logSel:      -1,
+		input:        input,
+		fleet:        f,
+		ctx:          ctx,
+		interval:     interval,
+		allDevices:   true,
+		installOpts:  installOpts,
+		installJobs:  installJobs,
+		store:        store,
+		logs:         logbuf.New(maxBufferedLines),
+		logSel:       -1,
+		newQRPairing: fleet.NewQRPairing,
 	}
 }
 
@@ -207,19 +215,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.selected < len(m.devices) {
 			selectedSerial = m.devices[m.selected].Serial
 		}
-		m.devices = msg.devices
-		for i, d := range m.devices {
-			if d.Serial == selectedSerial {
-				m.selected = i
-				break
+		for _, d := range msg.devices {
+			if d.Online() {
+				m = m.reachable("", d.Serial)
 			}
-		}
-		if m.selected >= len(m.devices) {
-			m.selected = max(0, len(m.devices)-1)
 		}
 		// The log's device column is labelled from this list, and a log
 		// scoped to one device follows the selection.
-		return m.refreshLogView(), nil
+		return m.refilter(func(m Model) Model {
+			m.devices = msg.devices
+			for i, d := range m.devices {
+				if d.Serial == selectedSerial {
+					m.selected = i
+					break
+				}
+			}
+			if m.selected >= len(m.devices) {
+				m.selected = max(0, len(m.devices)-1)
+			}
+			return m
+		}), nil
 
 	case lineMsg:
 		if !m.paused {
@@ -254,6 +269,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pairErr = nil
 			m.pairResult = &fleet.PairResult{ConnectAddr: r.Addr, DeviceID: r.Device.DeviceID, Connected: true}
 			m.persistReconnects([]fleet.ReconnectResult{r})
+			m = m.reachable(r.Device.DeviceID, r.Addr)
 		} else {
 			m.pairErr = fmt.Errorf("connect %s: %w", r.Addr, r.Err)
 		}
@@ -261,6 +277,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case forgetMsg:
 		m.pairErr = msg.err
+		if msg.err == nil {
+			m = m.reachable(msg.deviceID, "")
+		}
 		return m.clampPairSelection(), nil
 
 	case discoverTickMsg:
@@ -274,6 +293,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reconnectMsg:
 		m.reconnected = msg.results
 		m.persistReconnects(msg.results)
+		m.unreachable = nil
+		for _, r := range msg.results {
+			if !r.Connected {
+				m.unreachable = append(m.unreachable, r)
+			}
+		}
 		// A device that came back should appear in the fleet right away.
 		return m, m.refresh()
 
@@ -284,6 +309,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			result := msg.result
 			m.pairResult = &result
 			m.rememberPaired(result)
+			if result.Connected {
+				m = m.reachable(result.DeviceID, result.ConnectAddr)
+			}
 		}
 		// A newly connected device should show up in the fleet immediately,
 		// and the pairing service it was advertising is now gone.
@@ -406,11 +434,15 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.refreshLogView(), nil
 		}
 	case "e":
-		m.minLevel = nextMinLevel(m.minLevel)
-		return m.refreshLogView(), nil
+		return m.refilter(func(m Model) Model {
+			m.minLevel = nextMinLevel(m.minLevel)
+			return m
+		}), nil
 	case "a":
-		m.allDevices = !m.allDevices
-		return m.refreshLogView(), nil
+		return m.refilter(func(m Model) Model {
+			m.allDevices = !m.allDevices
+			return m
+		}), nil
 	case "p":
 		// In the device panel p mutes the selected device; global pause is a
 		// log-panel action (and space works from anywhere).
@@ -462,6 +494,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.installErr = nil
+		m.unreachable = nil
 	}
 	return m, nil
 }
@@ -487,14 +520,66 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 	// The device panel is devicePanelWidth wide plus its two border columns.
 	if msg.X < devicePanelWidth+2 {
-		m.selected = min(max(m.selected+delta, 0), max(len(m.devices)-1, 0))
-		return m.refreshLogView(), nil
+		// A log scoped to one device follows the selection.
+		return m.refilter(func(m Model) Model {
+			m.selected = min(max(m.selected+delta, 0), max(len(m.devices)-1, 0))
+			return m
+		}), nil
 	}
 
 	// Wheeling over the log focuses it, as tab does, so the cursor it moves
 	// is the one on screen.
 	m.logFocus = true
 	return m.scrollLog(delta * wheelStep).refreshLogView(), nil
+}
+
+// refilter applies change, which alters what the log shows (its device
+// scope, level, or text filter), and keeps the cursor on the same line. The
+// cursor is an index into the filtered log, so left alone it would land on
+// whichever line now has that index: another line, often from another
+// device. A line the change hides gives way to the nearest one still shown,
+// logged just before it or else just after. Following the tail is not a
+// selection and carries on as it was.
+func (m Model) refilter(change func(Model) Model) Model {
+	var anchor *logbuf.Entry
+	if m.logFocus && m.logSel >= 0 {
+		entries := m.visibleEntries()
+		if sel := m.logSelection(len(entries)); sel >= 0 {
+			anchor = entries[sel]
+		}
+	}
+	m = change(m)
+	if anchor != nil {
+		m.logSel = m.nearestEntry(anchor)
+	}
+	return m.refreshLogView()
+}
+
+// nearestEntry is the index in the filtered log of anchor, or failing that
+// of the last line shown before it, or of the first line shown at all. -1
+// means nothing is shown, which follows the tail.
+func (m Model) nearestEntry(anchor *logbuf.Entry) int {
+	visible := m.visibleEntries()
+	if len(visible) == 0 {
+		return -1
+	}
+	// The filtered log is a subsequence of the whole buffer, in the same
+	// order, so one walk finds where the anchor falls among the lines shown.
+	nearest, next := 0, 0
+	for _, e := range m.logs.View(logbuf.Filter{}) {
+		shown := next < len(visible) && visible[next] == e
+		if e == anchor {
+			if shown {
+				return next
+			}
+			break
+		}
+		if shown {
+			nearest = next
+			next++
+		}
+	}
+	return nearest
 }
 
 // scrollLog moves the cursor by delta entries, clamping at the ends. Reaching
@@ -538,8 +623,10 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.closePrompt()
 		switch mode {
 		case modeFilter:
-			m.filter = value
-			return m.refreshLogView(), nil
+			return m.refilter(func(m Model) Model {
+				m.filter = value
+				return m
+			}), nil
 		case modePairAddr:
 			if value == "" {
 				return m, nil
@@ -562,8 +649,10 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyEsc:
 		if m.mode == modeFilter {
-			m.filter = ""
-			m = m.refreshLogView()
+			m = m.refilter(func(m Model) Model {
+				m.filter = ""
+				return m
+			})
 		}
 		return m.closePrompt(), nil
 	}
@@ -812,7 +901,10 @@ func (m Model) logPanel(width, height int) string {
 	}
 
 	var b strings.Builder
-	b.WriteString(header)
+	// One row, like the viewport's (the panel's padding takes two
+	// columns): a long device name or filter wrapped onto a second row,
+	// which pushed the screen's top border off.
+	b.WriteString(truncateStyled(header, width-2))
 	b.WriteString("\n")
 	b.WriteString(m.vp.View())
 	return b.String()
@@ -985,6 +1077,9 @@ func (m Model) statusBar() string {
 	if m.err != nil {
 		return errorStyle.Render("! " + oneLine(m.err.Error()))
 	}
+	if note := m.unreachableNote(); note != "" {
+		return errorStyle.Render(note)
+	}
 
 	if m.install != nil {
 		done, failed, total := m.install.Tally()
@@ -1016,6 +1111,64 @@ func (m Model) statusBar() string {
 		help = "j/k: scroll  ^u/^d: page  g/G: top/bottom  enter: fold  e: level  p: pause  tab: devices  q: quit"
 	}
 	return statusStyle.Render(state + "  │  " + help)
+}
+
+// reachable drops a device from the startup failures once it is attached
+// after all: by its device ID, or by the address a failed attempt tried.
+func (m Model) reachable(deviceID, addr string) Model {
+	var still []fleet.ReconnectResult
+	for _, r := range m.unreachable {
+		if (deviceID != "" && r.Device.DeviceID == deviceID) || (addr != "" && r.Addr == addr) {
+			continue
+		}
+		still = append(still, r)
+	}
+	m.unreachable = still
+	return m
+}
+
+// unreachableNote is the status bar's one line about known devices startup
+// could not reattach: the device and adb's reason for one, a count and the
+// names for several.
+func (m Model) unreachableNote() string {
+	if len(m.unreachable) == 0 {
+		return ""
+	}
+	const hint = "  │  w: pairing  esc: dismiss"
+	var msg string
+	if len(m.unreachable) == 1 {
+		r := m.unreachable[0]
+		msg = "! could not reattach " + knownName(r.Device)
+		if r.Addr != "" {
+			msg += " (" + r.Addr + ")"
+		}
+		if r.Err != nil {
+			// adb's reason is the last part ("failed to connect to
+			// 'host:port': No route to host"), and the address is already
+			// shown.
+			reason := oneLine(r.Err.Error())
+			if colon := strings.LastIndex(reason, ": "); colon != -1 && colon+2 < len(reason) {
+				reason = reason[colon+2:]
+			}
+			msg += ": " + reason
+		}
+	} else {
+		names := make([]string, len(m.unreachable))
+		for i, r := range m.unreachable {
+			names[i] = knownName(r.Device)
+		}
+		msg = fmt.Sprintf("! could not reattach %d known devices: %s", len(m.unreachable), strings.Join(names, ", "))
+	}
+	// The style's padding takes two columns.
+	return truncate(msg, m.width-lipgloss.Width(hint)-2) + hint
+}
+
+// knownName is how a saved device is named on screen.
+func knownName(d known.Device) string {
+	if d.Label != "" {
+		return d.Label
+	}
+	return d.DeviceID
 }
 
 // oneLine fits a message into the single row the status bar has. adb errors

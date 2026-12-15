@@ -265,6 +265,22 @@ func (c *Client) output(ctx context.Context, args ...string) (string, error) {
 	return cleanOutput(out), nil
 }
 
+// reasonOutput is output for commands that print their reason for failing
+// on stdout and may still exit non-zero (connect, pair): it keeps stdout
+// when the command fails, where output drops it.
+func (c *Client) reasonOutput(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, c.Binary, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(cleanOutput(stderr.String())); msg != "" {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
+	}
+	return cleanOutput(string(out)), err
+}
+
 // rawOutput is output without cleaning stdout, for callers whose parser
 // needs the carriage returns and line breaks exactly as adb sent them. They
 // must clean what they parse out of it before it can reach the terminal.

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
@@ -111,4 +112,112 @@ func TestNonPositivePollIntervalDoesNotSpin(t *testing.T) {
 			t.Errorf("poll %v: %d adb calls at startup", interval, n)
 		}
 	}
+}
+
+// A known device that could not be reattached at startup was reported only
+// in the pairing panel's summary, which nobody sees unless they open it. The
+// main screen's status bar now says so once, and stops saying so when the
+// device connects, when it is forgotten, or when esc dismisses it.
+func TestStartupReconnectFailureShowsOnTheMainScreen(t *testing.T) {
+	t.Parallel()
+	unreachable := func(t *testing.T) (fakeADB, *known.Store) {
+		fake := newFakeADB(t)
+		fake.set("connect.out", "failed to connect to '10.0.0.9:5555': No route to host\n")
+		fake.set("connect.exit", "1")
+		return fake, newStore(t, known.Device{DeviceID: "adb-GONE-z", Addr: "10.0.0.9:5555", Label: "Tablet"})
+	}
+
+	t.Run("shown once", func(t *testing.T) {
+		t.Parallel()
+		fake, store := unreachable(t)
+		m := start(t, fake, store, time.Second)
+		bar := ansi.Strip(m.statusBar())
+		for _, want := range []string{"Tablet", "No route to host", "w: pairing"} {
+			if !strings.Contains(bar, want) {
+				t.Errorf("status bar %q lacks %q", bar, want)
+			}
+		}
+		if view := ansi.Strip(m.View()); strings.Count(view, "No route to host") != 1 {
+			t.Errorf("the failure should be on screen once:\n%s", view)
+		}
+		// Listings, log lines and ticks do not raise it again once dismissed.
+		m = key(t, m, "esc")
+		m = drain(t, m, m.refresh())
+		m = send(m, "x", "a line")
+		if bar := ansi.Strip(m.statusBar()); strings.Contains(bar, "Tablet") {
+			t.Errorf("after esc the status bar still reads %q", bar)
+		}
+	})
+
+	t.Run("cleared when it connects from the pairing panel", func(t *testing.T) {
+		t.Parallel()
+		fake, store := unreachable(t)
+		m := start(t, fake, store, time.Second)
+		fake.set("connect.exit", "0")
+		fake.set("connect.out", "connected to 10.0.0.9:5555\n")
+		m = key(t, m, "w")
+		m = key(t, m, "enter") // the known row
+		m = key(t, m, "w")
+		if bar := ansi.Strip(m.statusBar()); strings.Contains(bar, "Tablet") || strings.Contains(bar, "No route") {
+			t.Errorf("connected, but the status bar still reads %q", bar)
+		}
+	})
+
+	t.Run("cleared when it shows up in a listing", func(t *testing.T) {
+		t.Parallel()
+		fake, store := unreachable(t)
+		m := start(t, fake, store, time.Second)
+		fake.set("devices", "10.0.0.9:5555\tdevice model:Tab_S9\n")
+		m = drain(t, m, m.refresh())
+		if bar := ansi.Strip(m.statusBar()); strings.Contains(bar, "No route") {
+			t.Errorf("attached, but the status bar still reads %q", bar)
+		}
+	})
+
+	t.Run("cleared when it is forgotten", func(t *testing.T) {
+		t.Parallel()
+		fake, store := unreachable(t)
+		m := start(t, fake, store, time.Second)
+		m = key(t, m, "w")
+		m = key(t, m, "d") // forget the known row
+		m = key(t, m, "w")
+		if bar := ansi.Strip(m.statusBar()); strings.Contains(bar, "Tablet") {
+			t.Errorf("forgotten, but the status bar still reads %q", bar)
+		}
+	})
+
+	t.Run("several devices are one line", func(t *testing.T) {
+		t.Parallel()
+		fake, store := unreachable(t)
+		// No label: the device ID names it.
+		if err := store.Remember(known.Device{DeviceID: "adb-AWAY-q", Addr: "10.0.0.8:5555"}); err != nil {
+			t.Fatal(err)
+		}
+		m := start(t, fake, store, time.Second)
+		bar := ansi.Strip(m.statusBar())
+		if !strings.Contains(bar, "2 known devices") || !strings.Contains(bar, "adb-AWAY-q") || strings.Contains(bar, "\n") {
+			t.Errorf("status bar %q", bar)
+		}
+		if lipgloss.Width(bar) > 100 {
+			t.Errorf("status bar is %d cells on a 100-column terminal", lipgloss.Width(bar))
+		}
+
+		// One comes back; the other is still reported, now with its reason.
+		fake.set("devices", "10.0.0.9:5555\tdevice model:Tab_S9\n")
+		m = drain(t, m, m.refresh())
+		bar = ansi.Strip(m.statusBar())
+		if strings.Contains(bar, "Tablet") || !strings.Contains(bar, "adb-AWAY-q (10.0.0.8:5555)") {
+			t.Errorf("one back: status bar %q", bar)
+		}
+	})
+
+	t.Run("a successful startup says nothing", func(t *testing.T) {
+		t.Parallel()
+		fake := newFakeADB(t)
+		store := newStore(t, known.Device{DeviceID: "adb-HOME-h", Addr: "10.0.0.4:5555", Label: "Phone"})
+		m := start(t, fake, store, time.Second)
+		if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "j/k: device") {
+			t.Errorf("status bar %q", bar)
+		}
+	})
 }

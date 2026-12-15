@@ -2,12 +2,14 @@ package ui
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
@@ -140,5 +142,48 @@ func TestForgetKnownRow(t *testing.T) {
 	}
 	if rows := next.(Model).pairRows(); len(rows) != 0 {
 		t.Errorf("panel still lists %+v", rows)
+	}
+}
+
+// A forget that cannot be saved says why; the device is still listed in the
+// file, so the next start shows it again.
+func TestForgetThatCannotBeSavedIsReported(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	store, err := known.Load(filepath.Join(dir, "known.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Remember(known.Device{DeviceID: "DEV1", Addr: "10.0.0.5:1", Label: "Tablet"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a read-only directory")
+	}
+
+	m := pairModel(t, store)
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	next, _ = next.Update(cmd())
+	m = next.(Model)
+	if m.pairErr == nil || !strings.Contains(ansi.Strip(m.pairStatusBar()), "permission denied") {
+		t.Errorf("pairErr = %v, bar %q", m.pairErr, ansi.Strip(m.pairStatusBar()))
+	}
+	again, err := known.Load(filepath.Join(dir, "known.json"))
+	if err != nil || len(again.List()) != 1 {
+		t.Errorf("file after a failed forget: %+v, %v", again.List(), err)
+	}
+}
+
+// Without a store there is nothing to forget, and nothing to report.
+func TestForgetWithoutAStore(t *testing.T) {
+	t.Parallel()
+	m := pairModel(t, nil)
+	msg := m.forget(known.Device{DeviceID: "DEV1"})()
+	if got, ok := msg.(forgetMsg); !ok || got.err != nil || got.deviceID != "DEV1" {
+		t.Errorf("forget without a store = %#v", msg)
 	}
 }

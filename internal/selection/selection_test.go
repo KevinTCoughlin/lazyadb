@@ -2,6 +2,9 @@ package selection
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -34,8 +37,33 @@ func TestPickWithoutGroupsFile(t *testing.T) {
 	if sel.Empty() || (Selection{}).Empty() == false {
 		t.Error("Empty")
 	}
-	_, _, err := sel.Pick(context.Background(), adb.New("adb"), "", nil)
+	// A stand-in that leaves a mark if anything runs it: with no groups
+	// file there is nothing to resolve, and a test must never reach the
+	// real adb on PATH (a phone may be attached).
+	client, ran := trapADB(t)
+	_, _, err := sel.Pick(context.Background(), client, "", nil)
 	if err == nil || !strings.Contains(err.Error(), "no groups file") {
 		t.Errorf("err = %v", err)
+	}
+	if ran() {
+		t.Error("Pick ran adb without a groups file")
+	}
+}
+
+// trapADB is an adb that does nothing but record that it was run.
+func trapADB(t *testing.T) (*adb.Client, func() bool) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "ran")
+	script := "#!/bin/sh\ntouch '" + mark + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "adb"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return adb.New(filepath.Join(dir, "adb")), func() bool {
+		_, err := os.Stat(mark)
+		return err == nil
 	}
 }
