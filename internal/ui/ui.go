@@ -28,6 +28,10 @@ const (
 	maxBufferedLines = 5000
 	// wheelStep is how many log entries one mouse-wheel notch moves.
 	wheelStep = 3
+	// defaultPollInterval stands in for a poll interval that is not
+	// positive, which would schedule each rescan the moment the last one
+	// was queued.
+	defaultPollInterval = 2 * time.Second
 )
 
 var (
@@ -127,6 +131,9 @@ func New(ctx context.Context, f *fleet.Fleet, interval time.Duration, installOpt
 	input := textinput.New()
 	input.Prompt = ""
 	input.CharLimit = 1024
+	if interval <= 0 {
+		interval = defaultPollInterval
+	}
 
 	return Model{
 		input:       input,
@@ -210,7 +217,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.selected >= len(m.devices) {
 			m.selected = max(0, len(m.devices)-1)
 		}
-		return m, nil
+		// The log's device column is labelled from this list, and a log
+		// scoped to one device follows the selection.
+		return m.refreshLogView(), nil
 
 	case lineMsg:
 		if !m.paused {
@@ -359,6 +368,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.selected < len(m.devices)-1 {
 			m.selected++
 		}
+		// A log scoped to one device follows the selection.
+		return m.refreshLogView(), nil
 	case "k", "up":
 		if m.logFocus {
 			return m.scrollLog(-1).refreshLogView(), nil
@@ -366,6 +377,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.selected > 0 {
 			m.selected--
 		}
+		return m.refreshLogView(), nil
 	case "ctrl+d", "pgdown":
 		if m.logFocus {
 			return m.scrollLog(10).refreshLogView(), nil
@@ -476,7 +488,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// The device panel is devicePanelWidth wide plus its two border columns.
 	if msg.X < devicePanelWidth+2 {
 		m.selected = min(max(m.selected+delta, 0), max(len(m.devices)-1, 0))
-		return m, nil
+		return m.refreshLogView(), nil
 	}
 
 	// Wheeling over the log focuses it, as tab does, so the cursor it moves

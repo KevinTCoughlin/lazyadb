@@ -1,0 +1,153 @@
+package ui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kevintcoughlin/lazyadb/internal/adb"
+	"github.com/kevintcoughlin/lazyadb/internal/fleet"
+)
+
+func TestStatusBarStates(t *testing.T) {
+	t.Parallel()
+	m := modelWithLines(t, 0)
+	m = update(m, devices("a", "b"))
+	bar := func() string { return ansi.Strip(m.statusBar()) }
+
+	if got := bar(); !strings.HasPrefix(strings.TrimSpace(got), "2 device(s)  │  tab: scroll log") || strings.Contains(got, "PAUSED") {
+		t.Errorf("idle bar = %q", got)
+	}
+	m = press(m, " ")
+	if got := bar(); !strings.Contains(got, "2 device(s)  PAUSED") {
+		t.Errorf("paused bar = %q", got)
+	}
+	m = press(m, " ")
+
+	// A failed listing is shown in place of the help, and the next good
+	// listing clears it.
+	m = update(m, devicesMsg{err: errors.New("adb devices: exit status 1: daemon not running")})
+	if got := bar(); !strings.Contains(got, "! adb devices: exit status 1: daemon not running") {
+		t.Errorf("error bar = %q", got)
+	}
+	// An install refusal is what you just did, so it wins over the
+	// background error.
+	m.installErr = errInstallRunning
+	if got := bar(); !strings.Contains(got, errInstallRunning.Error()) {
+		t.Errorf("install error bar = %q", got)
+	}
+	m.installErr = nil
+	m = update(m, devices("a", "b"))
+	if got := bar(); strings.Contains(got, "!") {
+		t.Errorf("error outlived a good listing: %q", got)
+	}
+}
+
+// When the UI falls behind the fleet, the lines it lost are counted where
+// you can see them.
+func TestStatusBarCountsDroppedLines(t *testing.T) {
+	t.Parallel()
+	dir := newFakeADB(t).dir
+	script := `#!/bin/sh
+case "$*" in
+devices*) printf 'List of devices attached\nR3CN\tdevice\n' ;;
+*logcat*) i=0; while [ $i -lt 50 ]; do echo "I/Tag( 12): line $i"; i=$((i+1)); done ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "adb"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := fleet.New(adb.New(filepath.Join(dir, "adb")), 1)
+	t.Cleanup(f.Close)
+	m := New(t.Context(), f, time.Second, adb.InstallOptions{}, 0, nil)
+	m = drain(t, m, m.refresh())
+
+	deadline := time.Now().Add(10 * time.Second)
+	for f.Dropped() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "1 device(s)") || !strings.Contains(bar, " dropped") {
+		t.Errorf("bar = %q", bar)
+	}
+}
+
+// The level column is one cell whatever the line carried. A line that was
+// not in logcat's brief format has no level, and must not put a NUL on the
+// screen in its place.
+func TestLevelColumn(t *testing.T) {
+	t.Parallel()
+	if levelRune(0) != ' ' || levelRune('W') != 'W' {
+		t.Errorf("levelRune: %q %q", levelRune(0), levelRune('W'))
+	}
+	m := modelWithLines(t, 0)
+	row := m.renderLine(fleet.Line{Serial: "a", Text: "--------- beginning of main"}, 80)
+	if strings.ContainsRune(row, 0) {
+		t.Errorf("unparsed line drew a NUL: %q", row)
+	}
+	if got := ansi.Strip(row); !strings.HasPrefix(got, "a            --------- beginning") {
+		t.Errorf("row = %q", got)
+	}
+}
+
+// Severity is what you scan a merged log for. Each level has its own color,
+// errors and fatals stand apart from the rest, and a level logcat might add
+// later reads as verbose rather than as something urgent.
+func TestLevelColors(t *testing.T) {
+	t.Parallel()
+	seen := map[string]byte{}
+	for _, level := range []byte("VDIWEF") {
+		key := fmtColor(levelStyle(level).GetForeground())
+		if other, dup := seen[key]; dup {
+			t.Errorf("%c and %c share a color", level, other)
+		}
+		seen[key] = level
+		if !levelStyle(level).GetBold() {
+			t.Errorf("%c is not bold", level)
+		}
+	}
+	if fmtColor(levelStyle('X').GetForeground()) != fmtColor(levelStyle('V').GetForeground()) {
+		t.Error("an unknown level is not drawn as verbose")
+	}
+}
+
+// Devices get distinct colors in the merged log until the palette runs out,
+// then reuse them in order rather than failing.
+func TestDeviceColorsCycle(t *testing.T) {
+	t.Parallel()
+	seen := map[string]bool{}
+	for i := range len(deviceColors) {
+		c := fmtColor(deviceStyle(i).GetForeground())
+		if seen[c] {
+			t.Errorf("device %d reuses %s", i, c)
+		}
+		seen[c] = true
+	}
+	if fmtColor(deviceStyle(len(deviceColors)).GetForeground()) != fmtColor(deviceStyle(0).GetForeground()) {
+		t.Error("the palette does not wrap")
+	}
+}
+
+// Every install state has its own marker, so the panel is readable without
+// color (NO_COLOR, a dumb terminal, a screenshot in a bug report).
+func TestInstallGlyphsAreDistinct(t *testing.T) {
+	t.Parallel()
+	seen := map[string]fleet.InstallState{}
+	for _, state := range []fleet.InstallState{fleet.InstallPending, fleet.InstallRunning, fleet.InstallSucceeded, fleet.InstallFailed, fleet.InstallCancelled} {
+		glyph, _ := installGlyph(state)
+		if other, dup := seen[glyph]; dup {
+			t.Errorf("%v and %v both draw %q", state, other, glyph)
+		}
+		seen[glyph] = state
+		if ansi.StringWidth(glyph) != 1 {
+			t.Errorf("%v glyph %q is %d cells", state, glyph, ansi.StringWidth(glyph))
+		}
+	}
+}
+
+func fmtColor(c any) string { return fmt.Sprint(c) }
