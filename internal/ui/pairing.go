@@ -65,7 +65,8 @@ type knownConnectMsg struct {
 
 // forgetMsg is the outcome of d on a "Known, not advertising" row.
 type forgetMsg struct {
-	err error
+	deviceID string
+	err      error
 }
 
 // pairRowKind is which group a pairing-panel row belongs to.
@@ -208,9 +209,9 @@ func (m Model) forget(device known.Device) tea.Cmd {
 	store := m.store
 	return func() tea.Msg {
 		if store == nil {
-			return forgetMsg{}
+			return forgetMsg{deviceID: device.DeviceID}
 		}
-		return forgetMsg{err: store.Forget(device.DeviceID)}
+		return forgetMsg{deviceID: device.DeviceID, err: store.Forget(device.DeviceID)}
 	}
 }
 

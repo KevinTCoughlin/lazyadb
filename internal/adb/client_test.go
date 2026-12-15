@@ -273,6 +273,9 @@ func TestPair(t *testing.T) {
 		{"wrong code, exit 0", `echo "Failed: Wrong password or connection was dropped."`, "Wrong password"},
 		{"silent exit 0", `exit 0`, "pairing failed"},
 		{"exit 1 with reason on stderr", `echo "Failed: Unable to start pairing client." >&2; exit 1`, "Unable to start pairing client"},
+		// The reason on stdout was dropped when adb also exited non-zero,
+		// leaving only "exit status 1".
+		{"exit 1 with reason on stdout", `echo "Failed: Wrong password or connection was dropped."; exit 1`, "Wrong password"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,6 +305,7 @@ func TestConnect(t *testing.T) {
 		{"failed, exit 0", `echo "failed to connect to '10.0.0.5:37000': Connection refused"`, "Connection refused"},
 		{"cannot connect, exit 0", `echo "cannot connect to 10.0.0.5:37000: No route to host"`, "No route to host"},
 		{"exit 1 with reason on stderr", `echo "error: unknown host service" >&2; exit 1`, "unknown host service"},
+		{"failed, exit 1", `echo "failed to connect to '10.0.0.5:37000': No route to host"; exit 1`, "No route to host"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

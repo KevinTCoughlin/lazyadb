@@ -102,7 +102,7 @@ func parseMDNSServices(out string) []MDNSService {
 // the host:port shown on the device (or discovered via mDNS) and code is the
 // six-digit pairing code it displays.
 func (c *Client) Pair(ctx context.Context, addr, code string) (string, error) {
-	out, err := c.output(ctx, "pair", addr, code)
+	out, err := c.reasonOutput(ctx, "pair", addr, code)
 	output := strings.TrimSpace(out)
 	if err != nil {
 		if output != "" {
@@ -123,7 +123,7 @@ func (c *Client) Pair(ctx context.Context, addr, code string) (string, error) {
 
 // Connect attaches to a paired device at host:port.
 func (c *Client) Connect(ctx context.Context, addr string) (string, error) {
-	out, err := c.output(ctx, "connect", addr)
+	out, err := c.reasonOutput(ctx, "connect", addr)
 	output := strings.TrimSpace(out)
 	if err != nil {
 		if output != "" {
