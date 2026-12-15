@@ -1,0 +1,154 @@
+package ui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/kevintcoughlin/lazyadb/internal/adb"
+	"github.com/kevintcoughlin/lazyadb/internal/fleet"
+)
+
+func TestFilterPromptEmptyAndEscape(t *testing.T) {
+	t.Parallel()
+	m := modelWithLines(t, 3)
+
+	m = key(t, m, "/")
+	if m.mode != modeFilter || !strings.Contains(m.statusBar(), "pkg:NAME") {
+		t.Fatalf("mode=%d bar=%q", m.mode, m.statusBar())
+	}
+	m = key(t, m, "line 1")
+	m = key(t, m, "enter")
+	if m.filter != "line 1" || len(m.visibleEntries()) != 1 {
+		t.Fatalf("filter=%q visible=%d", m.filter, len(m.visibleEntries()))
+	}
+
+	// Reopening starts from the current filter, so it can be edited.
+	m = key(t, m, "/")
+	if m.input.Value() != "line 1" {
+		t.Errorf("reopened filter prompt holds %q", m.input.Value())
+	}
+	// esc clears the filter rather than keeping a half-edited one.
+	m = key(t, m, "esc")
+	if m.mode != modeNormal || m.filter != "" || len(m.visibleEntries()) != 3 {
+		t.Errorf("esc: mode=%d filter=%q visible=%d", m.mode, m.filter, len(m.visibleEntries()))
+	}
+
+	// A blank filter is no filter.
+	m = key(t, m, "/")
+	m = key(t, m, "   ")
+	m = key(t, m, "enter")
+	if m.filter != "" || len(m.visibleEntries()) != 3 {
+		t.Errorf("blank filter: filter=%q visible=%d", m.filter, len(m.visibleEntries()))
+	}
+}
+
+func TestInstallPromptEmptyEscapeAndHome(t *testing.T) {
+	fake := newFakeADB(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "app.apk"), []byte("apk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	var model tea.Model = New(ctx, fleet.New(adb.New(filepath.Join(fake.dir, "adb")), 1), time.Second, adb.InstallOptions{}, 0, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := model.(Model)
+
+	// Nothing online: i explains instead of opening a prompt.
+	m = update(m, devicesMsg{devices: []adb.Device{{Serial: "off", State: "offline"}}})
+	m = key(t, m, "i")
+	if m.mode != modeNormal || m.installErr != errNoTargets || !strings.Contains(m.statusBar(), errNoTargets.Error()) {
+		t.Fatalf("i with nothing online: mode=%d err=%v", m.mode, m.installErr)
+	}
+
+	m = update(m, devices("a", "b"))
+	m = key(t, m, "i")
+	if m.mode != modeInstallPrompt || m.installErr != nil {
+		t.Fatalf("i: mode=%d err=%v", m.mode, m.installErr)
+	}
+	if bar := m.statusBar(); !strings.Contains(bar, "install apk → 2 device(s)") {
+		t.Errorf("status bar = %q", bar)
+	}
+	m = key(t, m, "enter")
+	if m.mode != modeNormal || m.install != nil || fake.called("-s") {
+		t.Fatalf("blank path: mode=%d install=%v calls=%q", m.mode, m.install, fake.calls())
+	}
+	m = key(t, m, "i")
+	m = key(t, m, "~/app.apk")
+	m = key(t, m, "esc")
+	if m.mode != modeNormal || m.install != nil {
+		t.Fatalf("esc: mode=%d install=%v", m.mode, m.install)
+	}
+
+	// A missing file is reported, and a path under ~ is expanded.
+	m = key(t, m, "i")
+	m = key(t, m, "~/missing.apk")
+	m = key(t, m, "enter")
+	if m.installErr == nil || !strings.Contains(m.statusBar(), "missing.apk") {
+		t.Errorf("missing apk: err=%v bar=%q", m.installErr, m.statusBar())
+	}
+	m = key(t, m, "i")
+	m = key(t, m, "~/app.apk")
+	m = key(t, m, "enter")
+	if m.install == nil || m.install.APK != filepath.Join(home, "app.apk") {
+		t.Fatalf("install = %+v, want %s", m.install, filepath.Join(home, "app.apk"))
+	}
+	for deadline := time.Now().Add(5 * time.Second); !m.installComplete(); {
+		if time.Now().After(deadline) {
+			t.Fatal("install never finished")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if bar := m.statusBar(); !strings.Contains(bar, "install app.apk  2/2") || !strings.Contains(bar, "esc: dismiss") {
+		t.Errorf("status bar = %q", bar)
+	}
+	if m = key(t, m, "esc"); m.install != nil {
+		t.Error("esc did not dismiss a finished install")
+	}
+}
+
+func TestExpandHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	for in, want := range map[string]string{
+		"~/a.apk":  filepath.Join(home, "a.apk"),
+		"~a.apk":   "~a.apk",
+		"/x/a.apk": "/x/a.apk",
+		"a.apk":    "a.apk",
+	} {
+		if got := expandHome(in); got != want {
+			t.Errorf("expandHome(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestShortInstallError(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"adb: failed to install a.apk: Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]", "insufficient storage"},
+		{"Failure [INSTALL_PARSE_FAILED_NO_CERTIFICATES: no certs]", "no certificates: no certs"},
+		{"Failure []", "Failure []"},
+		{"exit status 1: device offline", "device offline"},
+		{"exit status 1: ", "exit status 1: "},
+		{"plain", "plain"},
+	} {
+		if got := shortInstallError(errString(tc.in)); got != tc.want {
+			t.Errorf("shortInstallError(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := shortInstallError(nil); got != "failed" {
+		t.Errorf("nil error = %q", got)
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }

@@ -85,3 +85,9 @@ func FuzzClean(f *testing.F) {
 		}
 	})
 }
+
+func TestCleanLineIsExported(t *testing.T) {
+	if got := CleanLine("Evil\x1b]0;x\x07\ttab"); got != "Evil␛]0;x␇\ttab" {
+		t.Errorf("CleanLine = %q", got)
+	}
+}

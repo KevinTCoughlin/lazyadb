@@ -16,6 +16,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/kevintcoughlin/lazyadb/internal/adb"
 )
 
 // Device is one previously paired wireless device.
@@ -76,6 +78,10 @@ func Load(path string) (*Store, error) {
 		return store, fmt.Errorf("parse %s (ignoring it): %w", path, err)
 	}
 	for _, d := range devices {
+		// Builds before the adb sanitizer saved device text exactly as adb
+		// printed it, escape sequences included, and the pairing panel
+		// draws all three fields.
+		d.DeviceID, d.Addr, d.Label = adb.CleanLine(d.DeviceID), adb.CleanLine(d.Addr), adb.CleanLine(d.Label)
 		if d.DeviceID == "" {
 			continue
 		}
