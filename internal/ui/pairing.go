@@ -27,15 +27,16 @@ type discoverMsg struct {
 	err      error
 }
 
-// discoverTickMsg drives the auto-refresh while the panel is open.
-type discoverTickMsg time.Time
+// discoverTickMsg drives the auto-refresh while the panel is open. seq is
+// the opening of the panel that started it.
+type discoverTickMsg struct{ seq int }
 
 type reconnectMsg struct {
 	results []fleet.ReconnectResult
 }
 
-func discoverTick() tea.Cmd {
-	return tea.Tick(discoverInterval, func(t time.Time) tea.Msg { return discoverTickMsg(t) })
+func discoverTick(seq int) tea.Cmd {
+	return tea.Tick(discoverInterval, func(time.Time) tea.Msg { return discoverTickMsg{seq: seq} })
 }
 
 // reconnectKnown reattaches to previously paired devices at startup.
@@ -477,7 +478,7 @@ func (m Model) pairStatusBar() string {
 		return statusStyle.Render("scan with the phone  p: new code  esc: cancel  q: quit")
 	}
 	if m.pairErr != nil {
-		return errorStyle.Render("! " + m.pairErr.Error())
+		return errorStyle.Render("! " + oneLine(m.pairErr.Error()))
 	}
 	if m.pairBusy {
 		return statusStyle.Render("pairing…")

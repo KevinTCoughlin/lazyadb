@@ -111,6 +111,10 @@ type Model struct {
 	// attempts so a cancelled one's result is recognisably stale.
 	qr    *qrState
 	qrSeq int
+	// discoverSeq numbers openings of the pairing panel, so a timer left
+	// over from an earlier opening stops instead of sweeping alongside the
+	// current one.
+	discoverSeq int
 
 	width, height int
 	err           error
@@ -251,11 +255,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.clampPairSelection(), nil
 
 	case discoverTickMsg:
-		// Only keep sweeping while the panel is actually open.
-		if !m.pairPanel {
+		// Only keep sweeping while the panel is actually open, and only on
+		// the timer this opening of it started.
+		if !m.pairPanel || msg.seq != m.discoverSeq {
 			return m, nil
 		}
-		return m, tea.Batch(m.discover(), discoverTick())
+		return m, tea.Batch(m.discover(), discoverTick(msg.seq))
 
 	case reconnectMsg:
 		m.reconnected = msg.results
@@ -432,7 +437,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.pairSelected = 0
 		m.pairErr = nil
 		m.pairResult = nil
-		return m, tea.Batch(m.discover(), discoverTick())
+		m.discoverSeq++
+		return m, tea.Batch(m.discover(), discoverTick(m.discoverSeq))
 	case "esc":
 		// Cancel an install in flight; otherwise dismiss its results.
 		if m.install != nil {
@@ -802,13 +808,16 @@ func (m Model) logPanel(width, height int) string {
 
 // logDimensions is the log panel's outer width and the body height. Each
 // panel's lipgloss Width covers its padding but not its border, so both
-// borders (2 columns each) come out of the log panel's share.
+// borders (2 columns each) come out of the log panel's share. Height works
+// the same way: the top and bottom borders and the status bar take three
+// rows. A view taller than the terminal loses its top rows, because Bubble
+// Tea keeps the bottom of it.
 func (m Model) logDimensions() (logWidth, bodyHeight int) {
 	logWidth = m.width - devicePanelWidth - 4
 	if logWidth < 20 {
 		logWidth = 20
 	}
-	bodyHeight = m.height - 2
+	bodyHeight = m.height - 3
 	if bodyHeight < 3 {
 		bodyHeight = 3
 	}
@@ -959,10 +968,10 @@ func (m Model) statusBar() string {
 	}
 
 	if m.installErr != nil {
-		return errorStyle.Render("! " + m.installErr.Error())
+		return errorStyle.Render("! " + oneLine(m.installErr.Error()))
 	}
 	if m.err != nil {
-		return errorStyle.Render("! " + m.err.Error())
+		return errorStyle.Render("! " + oneLine(m.err.Error()))
 	}
 
 	if m.install != nil {
@@ -978,7 +987,7 @@ func (m Model) statusBar() string {
 		// The panel only has room for a reason code, so the status bar shows
 		// the selected device's failure in full.
 		if detail := m.selectedFailure(); detail != "" {
-			return errorStyle.Render(state + "  │  " + truncate(detail, m.width-lipgloss.Width(state)-8))
+			return errorStyle.Render(state + "  │  " + truncate(oneLine(detail), m.width-lipgloss.Width(state)-8))
 		}
 		return statusStyle.Render(state + "  │  " + hint)
 	}
@@ -995,6 +1004,19 @@ func (m Model) statusBar() string {
 		help = "j/k: scroll  ^u/^d: page  g/G: top/bottom  enter: fold  e: level  p: pause  tab: devices  q: quit"
 	}
 	return statusStyle.Render(state + "  │  " + help)
+}
+
+// oneLine fits a message into the single row the status bar has. adb errors
+// can span lines (stderr from a daemon that had to start first, then the
+// reason), and each extra row pushed the top of the screen off.
+func oneLine(s string) string {
+	var parts []string
+	for _, line := range strings.Split(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			parts = append(parts, line)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func stateLabel(d adb.Device) string {

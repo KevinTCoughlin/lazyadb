@@ -20,6 +20,11 @@ import (
 // columns with them.
 func cleanLine(s string) string { return clean(s, false) }
 
+// CleanLine is cleanLine for device text that reached lazyadb without going
+// through this package, such as a known-devices file written by a build that
+// did not clean it yet.
+func CleanLine(s string) string { return cleanLine(s) }
+
 // cleanOutput does the same for a whole block of output. It keeps the line
 // breaks and turns each carriage return into one.
 func cleanOutput(s string) string { return clean(s, true) }
