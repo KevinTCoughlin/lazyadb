@@ -149,15 +149,15 @@ func run(args []string, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Wr
 	}
 
 	client := adb.New(*binary)
+	groupsPath := *groupsFile
+	if groupsPath == "" {
+		// Unknown only without a home directory; loadGroups says so if a
+		// command then needs the file, and the TUI then has no groups.
+		groupsPath, _ = groups.DefaultPath()
+	}
 	if flags.NArg() > 0 {
 		ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
 		defer stop()
-		groupsPath := *groupsFile
-		if groupsPath == "" {
-			// Unknown only without a home directory; loadGroups says so
-			// if a command then needs the file.
-			groupsPath, _ = groups.DefaultPath()
-		}
 		rest := flags.Args()[1:]
 		switch flags.Arg(0) {
 		case "props":
@@ -200,7 +200,7 @@ func run(args []string, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Wr
 		programOpts = append(programOpts, tea.WithMouseCellMotion())
 	}
 	programOpts = append(programOpts, tui...)
-	program := tea.NewProgram(ui.New(ctx, f, *poll, opts, *jobs, store), programOpts...)
+	program := tea.NewProgram(ui.New(ctx, f, *poll, opts, *jobs, store).WithGroups(groupsPath), programOpts...)
 	if _, err := program.Run(); err != nil {
 		return err
 	}

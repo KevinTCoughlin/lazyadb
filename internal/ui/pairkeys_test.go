@@ -98,7 +98,7 @@ func newStore(t *testing.T, devices ...known.Device) *known.Store {
 // backed by adb, and applies the first discovery.
 func panelOver(t *testing.T, fake fakeADB, store *known.Store) Model {
 	t.Helper()
-	var model tea.Model = New(context.Background(), fleet.New(adb.New(filepath.Join(fake.dir, "adb")), 1), time.Second, adb.InstallOptions{}, 0, store)
+	var model tea.Model = New(t.Context(), fleet.New(adb.New(filepath.Join(fake.dir, "adb")), 1), time.Second, adb.InstallOptions{}, 0, store)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	return key(t, model.(Model), "w")
 }
@@ -674,7 +674,7 @@ func TestMultilineErrorKeepsTheLayout(t *testing.T) {
 func TestReopeningThePanelKeepsOneDiscoveryTimer(t *testing.T) {
 	t.Parallel()
 	fake := newFakeADB(t)
-	var model tea.Model = New(context.Background(), fleet.New(adb.New(filepath.Join(fake.dir, "adb")), 1), time.Second, adb.InstallOptions{}, 0, nil)
+	var model tea.Model = New(t.Context(), fleet.New(adb.New(filepath.Join(fake.dir, "adb")), 1), time.Second, adb.InstallOptions{}, 0, nil)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 
 	var timers []tea.Cmd
