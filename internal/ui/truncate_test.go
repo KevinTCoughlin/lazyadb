@@ -80,7 +80,7 @@ func TestExpandedTraceWithWideTextFitsTerminal(t *testing.T) {
 		"\tat com.example." + wide + ".onCreate(MainActivity.kt:42)",
 		"\tat android.app.Activity.performCreate(Activity.java:8000)",
 	} {
-		next, _ := m.Update(lineMsg(fleet.Line{Serial: "a", Level: 'E', Tag: "AndroidRuntime", Text: text}))
+		next, _ := m.Update(linesMsg{fleet.Line{Serial: "a", Level: 'E', Tag: "AndroidRuntime", Text: text}})
 		m = next.(Model)
 	}
 	m = press(m, "tab")

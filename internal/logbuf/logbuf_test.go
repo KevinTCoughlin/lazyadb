@@ -173,6 +173,35 @@ func TestBufferCap(t *testing.T) {
 	}
 }
 
+// A device that logs frames without end under one tag must not grow one
+// entry without end: the ring bounds entries, not lines, so the frames past
+// maxFrames start new entries that the ring can evict.
+func TestEndlessFramesStayBounded(t *testing.T) {
+	b := New(4)
+	b.Append(line("A", 'E', "AndroidRuntime", "FATAL EXCEPTION: main"))
+	for range 10 * maxFrames {
+		b.Append(line("A", 'E', "AndroidRuntime", "\tat com.example.Loop.run(Loop.java:1)"))
+	}
+	if got := b.Len(); got != 4 {
+		t.Errorf("Len() = %d, want the ring full at 4", got)
+	}
+	for i, e := range b.View(Filter{}) {
+		if len(e.Frames) > maxFrames {
+			t.Fatalf("entry %d holds %d frames, over %d", i, len(e.Frames), maxFrames)
+		}
+	}
+
+	// A real trace under the cap still folds into its one entry.
+	b = New(4)
+	b.Append(line("A", 'E', "AndroidRuntime", "FATAL EXCEPTION: main"))
+	for range maxFrames {
+		b.Append(line("A", 'E', "AndroidRuntime", "\tat a.b(c.java:1)"))
+	}
+	if b.Len() != 1 || len(b.View(Filter{})[0].Frames) != maxFrames {
+		t.Errorf("a %d-frame trace became %d entries", maxFrames, b.Len())
+	}
+}
+
 func TestFilterByDevice(t *testing.T) {
 	b := New(100)
 	b.Append(line("A", 'I', "Tag", "from a"))

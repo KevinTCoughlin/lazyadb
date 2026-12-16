@@ -1,0 +1,31 @@
+--------- beginning of main
+12-16 06:37:24.126 E/Icing   (15502): Failed to remove thing with error code :error uri not found
+12-16 06:37:24.126 E/Icing   (15502): Failed to remove thing with error code :error uri not found
+12-16 06:37:24.196 W/libbinder.IPCThreadState( 1980): Sending oneway calls to frozen process.
+--------- beginning of system
+12-16 06:37:24.218 W/ActivityManager( 1980): Skipping manifest association check for null package. SourceUid: 10313, SourcePkg: null, TargetUid: 10313, TargetPkg: com.google.android.gms
+12-16 06:37:24.494 D/AOC     ( 1293): A3:MSG: tmd3743_device.cc, 1003: USF: TMD3743: C/G switch 4 -> 2 d_lux:0.40 w_lux: 0.54 C:0.01 G:0.00
+12-16 06:37:24.591 D/ActivityManager( 1980): freezing 11288 com.google.android.gm
+12-16 06:37:24.608 D/InetDiagMessage( 1980): Destroyed 0 sockets, proto=IPPROTO_TCP, family=AF_INET, states=14
+12-16 06:37:24.613 D/InetDiagMessage( 1980): Destroyed 0 sockets, proto=IPPROTO_TCP, family=AF_INET6, states=14
+12-16 06:37:24.614 D/InetDiagMessage( 1980): Destroyed live tcp sockets for uids={10230} in 12ms
+12-16 06:37:26.256 V/ClearcutMetricXmitter(21871): Transmission is done.
+12-16 06:37:43.630 I/Telecom ( 1980): : isInEmergencyCall: false: TSI.iIEC@7iM
+12-16 06:37:44.155 W/NotificationHistory( 1980): Attempted to remove conversation for locked/gone/disabled user 0
+12-16 06:37:45.576 I/BatteryDefender( 1017): SwCutoffTriggerTime changed from -1 to 600
+12-16 06:37:45.577 E/BatteryDefender( 1017): Failed to write /sys/devices/platform/google,charger/sw_cutoff_trigger_time
+12-16 06:37:45.589 I/mitigation-module( 1490): AUDIO_MITIGATION: mitigate event filtered
+12-16 06:37:45.592 I/BatteryDefender( 1017): SwCutoffTriggerTime changed from -1 to 600
+12-16 06:37:45.592 E/BatteryDefender( 1017): Failed to write /sys/devices/platform/google,charger/sw_cutoff_trigger_time
+12-16 06:37:49.554 W/btm_acl (15971): system/stack/acl/btm_acl.cc:1380 BTM_ReadRemoteVersion: Unable to find active acl
+12-16 06:37:49.554 I/bluetooth(15971): system/btif/src/btif_bqr.cc:1045 bqr_delivery_event: len: 89, addr: ff:ff:ff:ff:ff:ff, lmp_ver: 0, manufacturer_id: 0, lmp_subver: 0
+12-16 06:37:49.555 I/BluetoothQualityReportJni(15971): android/app/jni/com_android_bluetooth_BluetoothQualityReport.cpp:52 bqr_delivery_callback: 
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971): BQR: {
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):   mAddr: XX:XX:XX:XX:FF:FF, mLmpVer: 0x00, mLmpSubVer: 0x0000, mManufacturerId: 0x0000, mName: , mBluetoothClass: 0,
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):   BqrCommon: {
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):     mQualityReportId: Energy Monitor(0x06), mPacketType: INVALID(0x00), mConnectionHandle: 0x0000, mConnectionRole: 0(0), mTxPowerLevel: 0, mRssi: 0, mSnr: 0, mUnusedAfhChannelCount: 0,
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):     mAfhSelectUnidealChannelCount: 0, mLsto: 0, mPiconetClock: 0x00000000, mRetransmissionCount: 0, mNoRxCount: 0, mNakCount: 0, mLastTxAckTimestamp: 0x00000000, mFlowOffCount: 0,
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):     mLastFlowOnTimestamp: 0x00000000, mOverflowCount: 0, mUnderflowCount: 0, mAddr: null, mCalFailedItemCount: 0,
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):     mTxTotalPackets: 0, mTxUnackPackets: 0, mTxFlushPackets: 0, mTxLastSubeventPackets: 0, mCrcErrorPackets: 0, mRxDupPackets: 0, mRxUnRecvPackets: 0, mCoexInfoMask: 0
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):   }
+12-16 06:37:49.556 I/BluetoothQualityReportNativeCallback(15971):   BqrEnergyMonitor: {

@@ -200,7 +200,7 @@ func TestLevelKeyCyclesAndFilters(t *testing.T) {
 		{Serial: "a", Level: 'W', Tag: "T", Text: "warn"},
 		{Serial: "a", Level: 'E', Tag: "T", Text: "error"},
 	} {
-		next, _ := m.Update(lineMsg(l))
+		next, _ := m.Update(linesMsg{l})
 		m = next.(Model)
 	}
 	for _, step := range []struct {
@@ -373,14 +373,27 @@ func TestDevicePanelRows(t *testing.T) {
 	}
 
 	// More devices than rows: the rest are counted, not drawn off the end.
+	// Each device takes two rows, so ten rows hold the title, four devices
+	// and the count. Counting devices as one row each drew seven of them,
+	// fifteen rows in all, and pushed the top of the screen off.
 	var serials []string
 	for i := range 12 {
 		serials = append(serials, string(rune('a'+i)))
 	}
 	m = update(m, devices(serials...))
 	panel = ansi.Strip(m.devicePanel(10))
-	if !strings.Contains(panel, "… 5 more") {
-		t.Errorf("overflow:\n%s", panel)
+	if rows := strings.Count(panel, "\n") + 1; rows != 10 || !strings.Contains(panel, "… 8 more") {
+		t.Errorf("overflow: %d rows\n%s", rows, panel)
+	}
+
+	// The selection stays on screen when it moves past the rows shown:
+	// the list scrolls to it rather than selecting a device out of sight.
+	for range 10 {
+		m = press(m, "j")
+	}
+	panel = ansi.Strip(m.devicePanel(10))
+	if rows := strings.Count(panel, "\n") + 1; rows != 10 || !strings.Contains(panel, "▸ k") || strings.Contains(panel, "  a\n") {
+		t.Errorf("selection k off screen: %d rows\n%s", rows, panel)
 	}
 }
 
@@ -627,7 +640,7 @@ func FuzzDeviceList(f *testing.F) {
 				if len(m.devices) > 0 {
 					serial = m.devices[int(op)%len(m.devices)].Serial
 				}
-				next, _ := m.Update(lineMsg(fleet.Line{Serial: serial, Level: "VDIWEF\x00"[int(op)%7], Tag: word(i + 1), PID: int(op), Text: word(i + 2)}))
+				next, _ := m.Update(linesMsg{fleet.Line{Serial: serial, Level: "VDIWEF\x00"[int(op)%7], Tag: word(i + 1), PID: int(op), Text: word(i + 2)}})
 				m = next.(Model)
 			case 16:
 				// A stack frame, which folds into the device's last entry.
@@ -635,7 +648,7 @@ func FuzzDeviceList(f *testing.F) {
 				if len(m.devices) > 0 {
 					serial = m.devices[0].Serial
 				}
-				next, _ := m.Update(lineMsg(fleet.Line{Serial: serial, Level: 'E', Tag: "AndroidRuntime", Text: "\tat " + word(i)}))
+				next, _ := m.Update(linesMsg{fleet.Line{Serial: serial, Level: 'E', Tag: "AndroidRuntime", Text: "\tat " + word(i)}})
 				m = next.(Model)
 			case 17:
 				m = update(m, devicesMsg{err: errors.New(word(i) + "\n" + word(i+1))})

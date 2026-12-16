@@ -89,6 +89,11 @@ func FuzzBufferAppend(f *testing.F) {
 			if got := len(b.View(Filter{})); got != b.Len() {
 				t.Fatalf("unfiltered view has %d of %d entries", got, b.Len())
 			}
+			for _, e := range b.entries {
+				if len(e.Frames) > maxFrames {
+					t.Fatalf("an entry holds %d frames, over %d", len(e.Frames), maxFrames)
+				}
+			}
 			for s, e := range b.last {
 				found := false
 				for _, held := range b.entries {
