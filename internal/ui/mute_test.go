@@ -20,7 +20,7 @@ func press(m Model, key string) Model {
 }
 
 func send(m Model, serial, text string) Model {
-	next, _ := m.Update(lineMsg(fleet.Line{Serial: serial, Level: 'I', Tag: "T", Text: text}))
+	next, _ := m.Update(linesMsg{fleet.Line{Serial: serial, Level: 'I', Tag: "T", Text: text}})
 	return next.(Model)
 }
 
@@ -76,7 +76,7 @@ func TestPIDFilterFromPrompt(t *testing.T) {
 		{Serial: "a", Level: 'I', Tag: "App", PID: 3121, Text: "mine"},
 		{Serial: "a", Level: 'I', Tag: "Sys", PID: 914, Text: "theirs"},
 	} {
-		next, _ := m.Update(lineMsg(l))
+		next, _ := m.Update(linesMsg{l})
 		m = next.(Model)
 	}
 	m.filter = "pid:3121"
@@ -96,7 +96,7 @@ func TestPkgFilterFromPromptSpansDevices(t *testing.T) {
 		{Serial: "b", Level: 'I', Tag: "App", PID: 8800, Proc: "com.example.app", Text: "mine on b"},
 		{Serial: "a", Level: 'I', Tag: "Sys", PID: 914, Proc: "system_server", Text: "theirs"},
 	} {
-		next, _ := m.Update(lineMsg(l))
+		next, _ := m.Update(linesMsg{l})
 		m = next.(Model)
 	}
 	m.filter = "pkg:com.example.app"

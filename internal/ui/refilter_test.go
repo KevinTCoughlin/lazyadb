@@ -30,7 +30,7 @@ func refilterLog(t *testing.T) Model {
 		{Serial: "b", Level: 'I', Tag: "T", Text: "b-info-2"},
 		{Serial: "a", Level: 'W', Tag: "T", Text: "a-warn-2"},
 	} {
-		next, _ := m.Update(lineMsg(l))
+		next, _ := m.Update(linesMsg{l})
 		m = next.(Model)
 	}
 	next, _ := m.Update(keyMsg("tab"))

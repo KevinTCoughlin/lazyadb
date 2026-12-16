@@ -433,7 +433,7 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 `s` asks for a directory, then captures the screen of every online device
 in the scope (`a`: the fleet, the selected device, or a group) at once,
 with `adb exec-out screencap -p`. The directory is created if it is not
-there, and `~/` is your home directory. The prompt starts from the last
+there, and `~` is your home directory (`~` alone, or `~/` ahead of a path). The prompt starts from the last
 directory you entered, so the next capture is `s`, `enter`.
 
 - **Files** are named `MODEL_SERIAL_YYYYMMDD-HHMMSS.png`, for example

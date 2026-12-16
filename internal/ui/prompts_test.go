@@ -121,6 +121,8 @@ func TestExpandHome(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"~/a.apk":  filepath.Join(home, "a.apk"),
+		"~":        home,
+		"~/":       home,
 		"~a.apk":   "~a.apk",
 		"/x/a.apk": "/x/a.apk",
 		"a.apk":    "a.apk",

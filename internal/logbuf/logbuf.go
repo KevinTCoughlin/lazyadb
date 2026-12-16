@@ -32,6 +32,13 @@ type Entry struct {
 // IsTrace reports whether this entry carries a folded stack trace.
 func (e *Entry) IsTrace() bool { return len(e.Frames) > 0 }
 
+// maxFrames caps the continuation lines one entry holds. The ring is
+// bounded in entries, so without it a device logging indented "at" lines
+// under one tag, without end, grew a single entry until memory ran out. A
+// frame past the cap starts a new entry, which the ring then bounds; the
+// deepest real traces (a StackOverflowError) are around this long.
+const maxFrames = 1024
+
 // Buffer is a bounded ring of entries.
 type Buffer struct {
 	entries []*Entry
@@ -86,7 +93,7 @@ func (b *Buffer) Append(line fleet.Line) {
 	if b.muted[line.Serial] {
 		return
 	}
-	if prev, ok := b.last[line.Serial]; ok && isContinuation(prev, line) {
+	if prev, ok := b.last[line.Serial]; ok && len(prev.Frames) < maxFrames && isContinuation(prev, line) {
 		prev.Frames = append(prev.Frames, strings.TrimSpace(line.Text))
 		return
 	}

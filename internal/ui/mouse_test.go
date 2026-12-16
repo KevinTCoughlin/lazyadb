@@ -18,7 +18,7 @@ func modelWithLines(t *testing.T, n int) Model {
 	var model tea.Model = New(context.Background(), fleet.New(nil, 1), time.Second, adb.InstallOptions{}, 0, nil)
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	for i := range n {
-		model, _ = model.Update(lineMsg(fleet.Line{Serial: "a", Level: 'I', Tag: "T", Text: fmt.Sprintf("line %d", i)}))
+		model, _ = model.Update(linesMsg{fleet.Line{Serial: "a", Level: 'I', Tag: "T", Text: fmt.Sprintf("line %d", i)}})
 	}
 	return model.(Model)
 }

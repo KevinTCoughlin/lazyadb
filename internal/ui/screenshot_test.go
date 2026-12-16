@@ -191,6 +191,22 @@ func TestScreenshotPromptMemory(t *testing.T) {
 	if m.shotDir != "~/caps" {
 		t.Errorf("shotDir = %q, want it as typed", m.shotDir)
 	}
+
+	// ~ alone is the home directory too, not a new directory named ~ in
+	// the working directory.
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	m = key(t, m, "esc")
+	m.shotDir = ""
+	m = key(t, m, "s")
+	m = key(t, m, "~")
+	m = key(t, m, "enter")
+	if files := pngsIn(t, home); len(files) != 1 {
+		t.Errorf("~ holds %q", files)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, "~")); err == nil {
+		t.Error("~ made a directory named ~ in the working directory")
+	}
 }
 
 // runShots starts a capture into dir and returns the commands' results as

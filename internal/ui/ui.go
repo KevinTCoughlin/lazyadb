@@ -46,7 +46,13 @@ type devicesMsg struct {
 	err     error
 }
 
-type lineMsg fleet.Line
+// linesMsg is every line that was waiting in the fleet's channel, oldest
+// first, taken at once so the log is redrawn once for all of them.
+type linesMsg []fleet.Line
+
+// maxLineBatch caps one linesMsg, so a fleet that never stops logging
+// still lets the screen redraw.
+const maxLineBatch = 4096
 
 type tickMsg time.Time
 
@@ -209,13 +215,29 @@ func (m Model) refresh() tea.Cmd {
 	}
 }
 
+// waitForLine waits for the next line and takes the ones queued behind it
+// too. A redraw costs the same for one line as for a thousand, and taking
+// them one at a time held a busy fleet to the redraw rate (about 25 lines a
+// second with a full buffer), so the channel filled and lines were dropped.
 func waitForLine(ch <-chan fleet.Line) tea.Cmd {
 	return func() tea.Msg {
 		line, ok := <-ch
 		if !ok {
 			return nil
 		}
-		return lineMsg(line)
+		batch := linesMsg{line}
+		for len(batch) < maxLineBatch {
+			select {
+			case line, ok := <-ch:
+				if !ok {
+					return batch
+				}
+				batch = append(batch, line)
+			default:
+				return batch
+			}
+		}
+		return batch
 	}
 }
 
@@ -286,9 +308,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.refilter(func(m Model) Model { return m.applyGroupProps(msg) })
 		return m, m.readGroupProps()
 
-	case lineMsg:
+	case linesMsg:
 		if !m.paused {
-			m.logs.Append(fleet.Line(msg))
+			for _, line := range msg {
+				m.logs.Append(line)
+			}
 			m = m.refreshLogView()
 		}
 		return m, waitForLine(m.fleet.Lines())
@@ -832,14 +856,16 @@ func (m Model) installComplete() bool {
 }
 
 func expandHome(path string) string {
-	if !strings.HasPrefix(path, "~/") {
+	// "~" alone is the home directory too. Left as it is, the screenshot
+	// prompt created a directory named "~" in the working directory.
+	if path != "~" && !strings.HasPrefix(path, "~/") {
 		return path
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return path
 	}
-	return filepath.Join(home, path[2:])
+	return filepath.Join(home, path[1:])
 }
 
 func (m Model) View() string {
@@ -893,12 +919,12 @@ func (m Model) devicePanel(height int) string {
 	statuses := m.installStatuses()
 	scope, grouped := m.groupScope()
 
-	rows := height - 3
-	for i, d := range m.devices {
-		if i >= rows {
-			b.WriteString(dimStyle.Render(fmt.Sprintf("… %d more", len(m.devices)-i)))
-			break
-		}
+	// Each device takes two of the rows under the title. A list that does
+	// not fit shows a window of it that holds the selected device, and one
+	// row counting the rest.
+	first, shown := deviceWindow(len(m.devices), m.selected, height-1)
+	for i := first; i < first+shown; i++ {
+		d := m.devices[i]
 		marker := "  "
 		style := lipgloss.NewStyle()
 		if i == m.selected {
@@ -937,9 +963,39 @@ func (m Model) devicePanel(height int) string {
 		} else {
 			b.WriteString(dimStyle.Render("  " + stateLabel(d)))
 		}
-		b.WriteString("\n")
+		// A newline after the last row would be one row more than the
+		// panel has.
+		if i+1 < first+shown {
+			b.WriteString("\n")
+		}
+	}
+	// The count needs a row of its own; on a panel with room for just one
+	// device, the selected one is worth more than the count.
+	if hidden := len(m.devices) - shown; hidden > 0 && 2*shown < height-1 {
+		if shown > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(dimStyle.Render(fmt.Sprintf("… %d more", hidden)))
 	}
 	return b.String()
+}
+
+// deviceWindow is which of n devices the device panel draws in rows rows,
+// two rows each: every one when they fit, or else as many as fit beside the
+// row that counts the rest (at least one, if two rows are left), starting
+// late enough to include selected.
+func deviceWindow(n, selected, rows int) (first, shown int) {
+	if 2*n <= rows {
+		return 0, n
+	}
+	shown = (rows - 1) / 2
+	if shown == 0 && rows >= 2 {
+		shown = 1
+	}
+	if shown == 0 {
+		return 0, 0
+	}
+	return min(max(selected-shown+1, 0), n-shown), shown
 }
 
 func (m Model) installStatuses() map[string]fleet.InstallStatus {
