@@ -479,7 +479,7 @@ func (m Model) pairStatusBar() string {
 		return statusStyle.Render("scan with the phone  p: new code  esc: cancel  q: quit")
 	}
 	if m.pairErr != nil {
-		return errorStyle.Render("! " + oneLine(m.pairErr.Error()))
+		return m.errorBar(m.pairErr)
 	}
 	if m.pairBusy {
 		return statusStyle.Render("pairing…")

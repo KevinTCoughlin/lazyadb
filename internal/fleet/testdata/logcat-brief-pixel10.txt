@@ -29,3 +29,7 @@ I/BluetoothQualityReportNativeCallback(15971):     mLastFlowOnTimestamp: 0x00000
 I/BluetoothQualityReportNativeCallback(15971):     mTxTotalPackets: 0, mTxUnackPackets: 0, mTxFlushPackets: 0, mTxLastSubeventPackets: 0, mCrcErrorPackets: 0, mRxDupPackets: 0, mRxUnRecvPackets: 0, mCoexInfoMask: 0
 I/BluetoothQualityReportNativeCallback(15971):   }
 I/BluetoothQualityReportNativeCallback(15971):   BqrEnergyMonitor: {
+I/ASvc::Module( 1004): updateScreenState: 1
+I/Finsky:background(18855): [2] Memory trim requested to level 40
+D/AOC     ( 1293): 
+I/pixelstats: MmMetrics( 5176): kernel: old PSI sysfs node.

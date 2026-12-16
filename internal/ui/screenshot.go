@@ -217,7 +217,7 @@ func (m Model) renderShotStatus(st shotStatus) string {
 	default:
 		label = state.String()
 	}
-	return style.Render(glyph+" ") + dimStyle.Render(truncate(oneLine(label), devicePanelWidth-6))
+	return style.Render(glyph+" ") + dimStyle.Render(truncate(oneLine(label), m.deviceWidth()-6))
 }
 
 // shotBar is the status bar while screenshots are on screen: the run's
@@ -239,7 +239,12 @@ func (m Model) shotBar() string {
 				return errorStyle.Render(state + "  │  " + truncate(oneLine(st.err.Error()), room))
 			}
 			detail := fmt.Sprintf("%s  %d×%d  %s", filepath.Base(st.shot.Path), st.shot.Width, st.shot.Height, formatBytes(st.shot.Bytes))
-			return statusStyle.Render(state + "  │  " + truncate(oneLine(detail), room-lipgloss.Width(hint)-5) + "  │  " + hint)
+			// A long directory can leave no room for the file name;
+			// then the bar leaves the detail out rather than show an
+			// empty field between two separators.
+			if detail = truncate(oneLine(detail), room-lipgloss.Width(hint)-5); detail != "" && detail != "…" {
+				return statusStyle.Render(state + "  │  " + detail + "  │  " + hint)
+			}
 		}
 	}
 	return statusStyle.Render(state + "  │  " + hint)

@@ -25,6 +25,10 @@ func FuzzParseLine(f *testing.F) {
 		"I/Tag(99999999999999999999): overflow",
 		"--------- beginning of main",
 		"\tat com.example.Foo.bar(Foo.java:42)",
+		"I/pixelstats: MmMetrics( 5176): kernel: old PSI sysfs node.",
+		"I/a: b: c(x): d( 7): e",
+		"D/AOC     ( 1293): ",
+		"I/Tag: (0): x(1): ",
 	} {
 		f.Add(seed)
 	}
