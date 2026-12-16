@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
+	"github.com/kevintcoughlin/lazyadb/internal/groups"
 	"github.com/kevintcoughlin/lazyadb/internal/known"
 	"github.com/kevintcoughlin/lazyadb/internal/logbuf"
 )
@@ -73,8 +75,26 @@ type Model struct {
 	devices  []adb.Device
 	selected int
 	// allDevices shows the whole fleet; when false the log is filtered to the
-	// selected device.
+	// selected device, or to group when that is set.
 	allDevices bool
+	// group is the device group the log and installs are scoped to, by
+	// name, or "". a cycles the fleet, the selected device, then each group.
+	group      string
+	groupsPath string
+	// groupCfg is the groups file as last read without error; groupsErr is
+	// the latest read's error, shown until esc.
+	groupCfg  *groups.Config
+	groupsErr error
+	// groupSeen are the devices that have been members since group was
+	// scoped, whose lines it keeps showing (see groupScope).
+	groupSeen map[string]bool
+	// props are device properties by serial, read to match group rules,
+	// propsErr the devices whose read failed (retried on r), and
+	// propsReading the reads in flight. All three are only ever changed in
+	// Update.
+	props        map[string]map[string]string
+	propsErr     map[string]error
+	propsReading map[string]bool
 
 	logs *logbuf.Buffer
 	// vp clips and scrolls the rendered log. The entry cursor below is still
@@ -154,13 +174,17 @@ func New(ctx context.Context, f *fleet.Fleet, interval time.Duration, installOpt
 		logs:         logbuf.New(maxBufferedLines),
 		logSel:       -1,
 		newQRPairing: fleet.NewQRPairing,
+		groupSeen:    make(map[string]bool),
+		props:        make(map[string]map[string]string),
+		propsErr:     make(map[string]error),
+		propsReading: make(map[string]bool),
 	}
 }
 
 func (m Model) Init() tea.Cmd {
 	// Reattaching to known wireless devices runs alongside the first device
 	// scan rather than blocking it, so USB devices show up immediately.
-	return tea.Batch(m.refresh(), waitForLine(m.fleet.Lines()), tick(m.interval), m.reconnectKnown())
+	return tea.Batch(m.refresh(), waitForLine(m.fleet.Lines()), tick(m.interval), m.reconnectKnown(), m.loadGroups())
 }
 
 func (m Model) refresh() tea.Cmd {
@@ -222,7 +246,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// The log's device column is labelled from this list, and a log
 		// scoped to one device follows the selection.
-		return m.refilter(func(m Model) Model {
+		m = m.refilter(func(m Model) Model {
 			m.devices = msg.devices
 			for i, d := range m.devices {
 				if d.Serial == selectedSerial {
@@ -233,8 +257,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.selected >= len(m.devices) {
 				m.selected = max(0, len(m.devices)-1)
 			}
-			return m
-		}), nil
+			return m.forgetProps()
+		})
+		// A device that came online may be one the scoped group's rules
+		// need to read.
+		return m, m.readGroupProps()
+
+	case groupsMsg:
+		m = m.refilter(func(m Model) Model { return m.applyGroups(msg) })
+		return m, m.readGroupProps()
+
+	case groupPropsMsg:
+		m = m.refilter(func(m Model) Model { return m.applyGroupProps(msg) })
+		return m, m.readGroupProps()
 
 	case lineMsg:
 		if !m.paused {
@@ -342,15 +377,22 @@ func waitForInstall(run *fleet.InstallRun) tea.Cmd {
 	}
 }
 
-// installTargets is the fleet when scope is fleet-wide, or just the selected
-// device otherwise. Offline and unauthorized devices are never targeted.
+// installTargets is the fleet when scope is fleet-wide, the scoped group's
+// members when it is a group, or just the selected device otherwise.
+// Offline and unauthorized devices are never targeted.
 func (m Model) installTargets() []string {
+	scope, grouped := m.groupScope()
 	var serials []string
 	for i, d := range m.devices {
 		if !d.Online() {
 			continue
 		}
-		if !m.allDevices && i != m.selected {
+		switch {
+		case grouped:
+			if !scope.current[d.Serial] {
+				continue
+			}
+		case !m.allDevices && i != m.selected:
 			continue
 		}
 		serials = append(serials, d.Serial)
@@ -439,10 +481,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m
 		}), nil
 	case "a":
-		return m.refilter(func(m Model) Model {
-			m.allDevices = !m.allDevices
-			return m
-		}), nil
+		m = m.refilter(Model.nextScope)
+		return m, m.readGroupProps()
 	case "p":
 		// In the device panel p mutes the selected device; global pause is a
 		// log-panel action (and space works from anywhere).
@@ -459,7 +499,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.logSel = -1
 		return m.refreshLogView(), nil
 	case "r":
-		return m, m.refresh()
+		// Devices whose properties could not be read get another go, and
+		// the groups file is read again, for edits made while running.
+		clear(m.propsErr)
+		return m, tea.Batch(m.refresh(), m.loadGroups())
 	case "/":
 		m = m.openPrompt(modeFilter)
 		m.input.SetValue(m.filter)
@@ -468,6 +511,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// installing out of reach of esc and racing the new one.
 		if m.install != nil && !m.installComplete() {
 			m.installErr = errInstallRunning
+			return m, nil
+		}
+		if scope, ok := m.groupScope(); ok && scope.pending > 0 {
+			m.installErr = errGroupPending
 			return m, nil
 		}
 		if len(m.installTargets()) == 0 {
@@ -495,6 +542,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.installErr = nil
 		m.unreachable = nil
+		m.groupsErr = nil
 	}
 	return m, nil
 }
@@ -548,7 +596,7 @@ func (m Model) refilter(change func(Model) Model) Model {
 			anchor = entries[sel]
 		}
 	}
-	m = change(m)
+	m = change(m).trackGroup()
 	if anchor != nil {
 		m.logSel = m.nearestEntry(anchor)
 	}
@@ -798,6 +846,7 @@ func (m Model) devicePanel(height int) string {
 	}
 
 	statuses := m.installStatuses()
+	scope, grouped := m.groupScope()
 
 	rows := height - 3
 	for i, d := range m.devices {
@@ -811,11 +860,25 @@ func (m Model) devicePanel(height int) string {
 			marker = "▸ "
 			style = selectedStyle
 		}
+		// Scoped to a group, its members are marked and the rest dimmed,
+		// so the panel shows what the log and an install cover.
+		nameWidth := devicePanelWidth - 6
+		if grouped {
+			nameWidth -= ansi.StringWidth(groupMarker)
+			if scope.current[d.Serial] {
+				marker += groupMarker
+			} else {
+				marker += "  "
+				if i != m.selected {
+					style = dimStyle
+				}
+			}
+		}
 		if m.logs.Muted(d.Serial) {
-			name := truncate(d.Label(), devicePanelWidth-6-len(mutedMarker))
+			name := truncate(d.Label(), nameWidth-len(mutedMarker))
 			b.WriteString(style.Render(marker+name) + mutedStyle.Render(mutedMarker))
 		} else {
-			b.WriteString(style.Render(marker + truncate(d.Label(), devicePanelWidth-6)))
+			b.WriteString(style.Render(marker + truncate(d.Label(), nameWidth)))
 		}
 		b.WriteString("\n")
 
@@ -885,7 +948,9 @@ func shortInstallError(err error) string {
 
 func (m Model) logPanel(width, height int) string {
 	scope := "fleet"
-	if !m.allDevices && len(m.devices) > 0 {
+	if group, ok := m.groupScope(); ok {
+		scope = group.header()
+	} else if !m.allDevices && len(m.devices) > 0 {
 		scope = m.devices[m.selected].Label()
 	}
 	header := titleStyle.Render("LOGCAT") + dimStyle.Render("  "+scope)
@@ -981,14 +1046,19 @@ func (m Model) refreshLogView() Model {
 
 // visibleEntries applies the device scope, text filter, and minimum level.
 func (m Model) visibleEntries() []*logbuf.Entry {
+	scope, grouped := m.groupScope()
 	var serial string
-	if !m.allDevices && len(m.devices) > 0 {
+	if !m.allDevices && !grouped && len(m.devices) > 0 {
 		serial = m.devices[m.selected].Serial
 	}
 	filter := logbuf.ParseQuery(m.filter)
 	filter.Serial = serial
 	filter.MinLevel = m.minLevel
-	return m.logs.View(filter)
+	entries := m.logs.View(filter)
+	if grouped {
+		entries = slices.DeleteFunc(entries, func(e *logbuf.Entry) bool { return !scope.members[e.Line.Serial] })
+	}
+	return entries
 }
 
 // logSelection resolves the scroll cursor. -1 means following the tail.
@@ -1077,6 +1147,10 @@ func (m Model) statusBar() string {
 	if m.err != nil {
 		return errorStyle.Render("! " + oneLine(m.err.Error()))
 	}
+	if m.groupsErr != nil {
+		const hint = "  │  esc: dismiss"
+		return errorStyle.Render(truncate("! "+oneLine(groupsErrText(m.groupsErr)), m.width-lipgloss.Width(hint)-2) + hint)
+	}
 	if note := m.unreachableNote(); note != "" {
 		return errorStyle.Render(note)
 	}
@@ -1106,7 +1180,7 @@ func (m Model) statusBar() string {
 	if dropped := m.fleet.Dropped(); dropped > 0 {
 		state += fmt.Sprintf("  %d dropped", dropped)
 	}
-	help := "tab: scroll log  j/k: device  p: mute device  a: fleet/one  e: level  i: install  /: filter  space: pause  q: quit"
+	help := "tab: scroll log  j/k: device  p: mute device  a: scope  e: level  i: install  /: filter  space: pause  q: quit"
 	if m.logFocus {
 		help = "j/k: scroll  ^u/^d: page  g/G: top/bottom  enter: fold  e: level  p: pause  tab: devices  q: quit"
 	}

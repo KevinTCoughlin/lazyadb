@@ -549,6 +549,8 @@ func FuzzDeviceList(f *testing.F) {
 
 		var model tea.Model = New(t.Context(), fleet.New(nil, 1), time.Second, adb.InstallOptions{}, 0, nil)
 		model, _ = model.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		// a cycles through these after the fleet and the selected device.
+		model, _ = model.Update(fuzzGroups(word))
 		m := model.(Model)
 		width, height := 100, 30
 

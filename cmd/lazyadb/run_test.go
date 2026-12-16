@@ -160,7 +160,10 @@ func TestRunOpensAndQuitsTheTUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	err := run([]string{"-adb", adbPath, "-known", knownPath, "-mouse", "-poll", "1h"},
+	// The groups file is read off the UI goroutine; give it one of the
+	// test's own rather than the user's.
+	groupsPath := filepath.Join(t.TempDir(), "groups.toml")
+	err := run([]string{"-adb", adbPath, "-known", knownPath, "-groups-file", groupsPath, "-mouse", "-poll", "1h"},
 		io.NopCloser(strings.NewReader("")), nopWriteCloser{&out}, &errOut,
 		tea.WithInput(strings.NewReader("q")), tea.WithOutput(io.Discard))
 	if err != nil {

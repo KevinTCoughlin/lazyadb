@@ -36,8 +36,9 @@ Early. What works today:
   following the tail, so you never get stranded in the past. With `-mouse`,
   the wheel scrolls the log (or the device list, over that panel).
 - **Level filter** — `e` cycles all → warnings → errors.
-- **Scope toggle** — `a` flips between the whole fleet and just the selected
-  device, without dropping the other tails.
+- **Scope** — `a` cycles the log between the whole fleet, just the selected
+  device, and each [device group](#device-groups), without dropping the
+  other tails. Installs (`i`) go to the same scope.
 - **Filter, pause, clear** — substring filter across message and tag, pause to
   read, clear to reset.
 - **Follow one app across the fleet** — add `pkg:com.example.app` to the
@@ -384,8 +385,23 @@ How groups behave at the edges:
   if the link points nowhere yet), and gives up if the file changed while
   saving. Saves take turns through a `groups.toml.lock` file beside it,
   there only while one is saving, so parallel saves all land.
-- The TUI does not use groups yet: it has one selected device and a
-  fleet/device scope (`a`), not a multi-select.
+- **In the TUI**, `a` cycles the log's scope from the whole fleet to the
+  selected device, then through each group in name order, and back to the
+  fleet. Scoped to a group, the log shows its members' lines, `i` installs
+  to its online members, and the device panel marks members with `●` and
+  dims the rest. The log header says how many members are attached
+  (`group desk · 3 of 4 attached`). A group with rules, or with serials
+  that are not attached adb serials, reads `getprop` from each online
+  device once, when you first scope to it: the header says `matching…`
+  until the reads are back, and `i` waits for them. A device that leaves
+  is read again when it returns, a device whose read failed is counted as
+  `not read` and tried again on `r`, and a member that drops off (a phone
+  that crashed and rebooted) keeps its lines in the group's log.
+- The TUI reads `groups.toml` at startup and again on `r`, so a group
+  saved with `lazyadb groups save` in another terminal shows up without a
+  restart. A file that does not parse is reported in the status bar
+  (`esc` dismisses it), and the groups that last parsed are kept; a scoped
+  group that is gone from the file goes back to the whole fleet.
 
 `-mouse` is off by default because once a program takes the mouse, most
 terminals need a modifier (often `shift`) held to drag-select and copy text.
@@ -393,7 +409,7 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 | Key | Action |
 | --- | --- |
 | `j` / `k` | move through the device list |
-| `a` | toggle between the whole fleet and the selected device |
+| `a` | cycle the scope: the whole fleet → the selected device → each device group → the fleet |
 | `tab` | move the keyboard between the device list and the log |
 | `j`/`k`, `^u`/`^d`, `g`/`G` | scroll the log (when focused) |
 | mouse wheel | scroll the log or device list (with `-mouse`) |
@@ -405,7 +421,7 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 | `p` | mute/unmute the selected device (device panel); pause the log (log panel) |
 | `space` | pause the log |
 | `c` | clear the buffer |
-| `r` | rescan for devices now |
+| `r` | rescan for devices now, and re-read `groups.toml` |
 | `q` | quit |
 
 ### MCP server

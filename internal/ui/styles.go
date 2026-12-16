@@ -41,6 +41,10 @@ var (
 // mutedMarker follows a muted device's name in the device panel.
 const mutedMarker = " [muted]"
 
+// groupMarker precedes a device's name in the device panel when it is a
+// member of the group the log is scoped to.
+const groupMarker = "● "
+
 func deviceStyle(index int) lipgloss.Style {
 	color := deviceColors[index%len(deviceColors)]
 	return lipgloss.NewStyle().Foreground(color)
