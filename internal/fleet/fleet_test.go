@@ -68,6 +68,40 @@ func TestParseLine(t *testing.T) {
 			text:  "hello",
 		},
 		{
+			// A real Pixel 10 tag: cutting at the first ": " filed this
+			// under "pixelstats" with no PID.
+			name:  "tag containing colon space",
+			raw:   "I/pixelstats: MmMetrics( 5176): kernel: old PSI sysfs node.",
+			level: 'I',
+			tag:   "pixelstats: MmMetrics",
+			pid:   5176,
+			text:  "kernel: old PSI sysfs node.",
+		},
+		{
+			name:  "tag containing colon space and parentheses",
+			raw:   "W/a: b(c)( 12): x (3): y",
+			level: 'W',
+			tag:   "a: b(c)",
+			pid:   12,
+			text:  "x (3): y",
+		},
+		{
+			name:  "empty message",
+			raw:   "D/AOC     ( 1293): ",
+			level: 'D',
+			tag:   "AOC",
+			pid:   1293,
+			text:  "",
+		},
+		{
+			name:  "tag with double colons",
+			raw:   "I/ASvc::Module( 1004): updateScreenState: 1",
+			level: 'I',
+			tag:   "ASvc::Module",
+			pid:   1004,
+			text:  "updateScreenState: 1",
+		},
+		{
 			name:  "unparsed line is kept verbatim",
 			raw:   "--------- beginning of main",
 			level: 0,

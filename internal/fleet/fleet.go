@@ -212,6 +212,10 @@ func (f *Fleet) emit(line Line) {
 // parseLine understands logcat's "brief" format: "I/Tag( 1234): message".
 // logcat pads the PID to five columns, hence the space. Anything that doesn't
 // match is kept verbatim rather than dropped.
+//
+// The tag ends at the PID group, not at the first ": ": a tag may contain
+// ": " itself (a Pixel's "pixelstats: MmMetrics( 5176): kernel: ..."), and
+// cutting there would lose the PID and file the line under the wrong tag.
 func parseLine(serial, raw string) Line {
 	line := Line{Serial: serial, Text: raw, At: time.Now()}
 	if len(raw) < 2 || raw[1] != '/' {
@@ -228,18 +232,42 @@ func parseLine(serial, raw string) Line {
 	if !ok {
 		return line
 	}
-	tag := head
-	// The PID group is the last parenthesised part, so a tag that itself
-	// contains "(" still splits correctly.
-	if open := strings.LastIndexByte(head, '('); open != -1 {
-		tag = head[:open]
-		if pid, ok := strings.CutSuffix(head[open+1:], ")"); ok {
-			if n, err := strconv.Atoi(strings.TrimSpace(pid)); err == nil && n > 0 {
-				line.PID = n
+	tag, pid := splitPID(head)
+	if pid == 0 {
+		// No PID where the first ": " falls, so it may be inside the tag:
+		// the first "(PID): " further on ends it instead.
+		for at := len(head) + 2; ; {
+			end := strings.Index(rest[at:], "): ")
+			if end == -1 {
+				break
 			}
+			end += at
+			if t, p := splitPID(rest[:end+1]); p > 0 {
+				tag, pid, msg = t, p, rest[end+3:]
+				break
+			}
+			at = end + 3
 		}
 	}
 	line.Tag = strings.TrimSpace(tag)
+	line.PID = pid
 	line.Text = msg
 	return line
+}
+
+// splitPID splits a brief-format head, "Tag( 1234)", into its tag and PID.
+// The PID group is the last parenthesised part, so a tag that itself
+// contains "(" still splits correctly. A head without a positive PID in it
+// is all tag, less any trailing parenthesised part, with PID 0.
+func splitPID(head string) (tag string, pid int) {
+	open := strings.LastIndexByte(head, '(')
+	if open == -1 {
+		return head, 0
+	}
+	if digits, ok := strings.CutSuffix(head[open+1:], ")"); ok {
+		if n, err := strconv.Atoi(strings.TrimSpace(digits)); err == nil && n > 0 {
+			return head[:open], n
+		}
+	}
+	return head[:open], 0
 }

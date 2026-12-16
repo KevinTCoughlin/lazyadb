@@ -26,8 +26,14 @@ import (
 )
 
 const (
+	// devicePanelWidth is the device panel's width, padding included,
+	// when the terminal has room for it beside a minLogWidth log.
 	devicePanelWidth = 30
-	maxBufferedLines = 5000
+	// minDevicePanelWidth is as narrow as the device panel gets on a
+	// narrow terminal, and minLogWidth the log panel.
+	minDevicePanelWidth = 12
+	minLogWidth         = 20
+	maxBufferedLines    = 5000
 	// wheelStep is how many log entries one mouse-wheel notch moves.
 	wheelStep = 3
 	// defaultPollInterval stands in for a poll interval that is not
@@ -624,8 +630,8 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// The device panel is devicePanelWidth wide plus its two border columns.
-	if msg.X < devicePanelWidth+2 {
+	// The device panel is deviceWidth wide plus its two border columns.
+	if msg.X < m.deviceWidth()+2 {
 		// A log scoped to one device follows the selection.
 		return m.refilter(func(m Model) Model {
 			m.selected = min(max(m.selected+delta, 0), max(len(m.devices)-1, 0))
@@ -879,17 +885,43 @@ func (m Model) View() string {
 	logWidth, bodyHeight := m.logDimensions()
 
 	if m.pairPanel {
+		// The panel spans the terminal: its Width covers the padding, and
+		// the two border columns come on top of it.
 		width := m.width - 4
-		panel := panelStyle.Width(width).Height(bodyHeight).Render(m.pairPanelView(width, bodyHeight))
-		return lipgloss.JoinVertical(lipgloss.Left, panel, m.pairStatusBar())
+		panel := panelStyle.Width(width + 2).Height(bodyHeight).Render(wrapLines(m.pairPanelView(width, bodyHeight), width, bodyHeight))
+		return lipgloss.JoinVertical(lipgloss.Left, panel, truncateStyled(m.pairStatusBar(), m.width))
 	}
 
+	deviceWidth := m.deviceWidth()
 	body := lipgloss.JoinHorizontal(
 		lipgloss.Top,
-		panelStyle.Width(devicePanelWidth).Height(bodyHeight).Render(m.devicePanel(bodyHeight)),
+		panelStyle.Width(deviceWidth).Height(bodyHeight).Render(clipLines(m.devicePanel(bodyHeight), deviceWidth-2, bodyHeight)),
 		panelStyle.Width(logWidth).Height(bodyHeight).Render(m.logPanel(logWidth, bodyHeight)),
 	)
-	return lipgloss.JoinVertical(lipgloss.Left, body, m.statusBar())
+	return lipgloss.JoinVertical(lipgloss.Left, body, truncateStyled(m.statusBar(), m.width))
+}
+
+// clipLines keeps a panel's content inside its box, width cells by height
+// rows, by cutting each line short and dropping the rows past the bottom.
+// lipgloss would wrap a long line instead, and a panel grows to fit its
+// content, so one long serial would make the screen taller than the
+// terminal and Bubble Tea would drop its top rows, borders and titles.
+func clipLines(content string, width, height int) string {
+	lines := strings.Split(content, "\n")
+	if len(lines) > height {
+		lines = lines[:max(height, 0)]
+	}
+	for i, line := range lines {
+		lines[i] = truncateStyled(line, width)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// wrapLines is clipLines for prose: it wraps long lines at width, as
+// lipgloss would, and then drops the rows that do not fit, so the top of
+// the panel and its title stay on screen.
+func wrapLines(content string, width, height int) string {
+	return clipLines(lipgloss.NewStyle().Width(max(width, 1)).Render(content), width, height)
 }
 
 func (m Model) devicePanel(height int) string {
@@ -933,7 +965,7 @@ func (m Model) devicePanel(height int) string {
 		}
 		// Scoped to a group, its members are marked and the rest dimmed,
 		// so the panel shows what the log and an install cover.
-		nameWidth := devicePanelWidth - 6
+		nameWidth := m.deviceWidth() - 6
 		if grouped {
 			nameWidth -= ansi.StringWidth(groupMarker)
 			if scope.current[d.Serial] {
@@ -961,7 +993,7 @@ func (m Model) devicePanel(height int) string {
 		} else if status, ok := statuses[d.Serial]; ok {
 			b.WriteString("  " + m.renderInstallStatus(status))
 		} else {
-			b.WriteString(dimStyle.Render("  " + stateLabel(d)))
+			b.WriteString(dimStyle.Render("  " + truncate(stateLabel(d), m.deviceWidth()-4)))
 		}
 		// A newline after the last row would be one row more than the
 		// panel has.
@@ -1020,7 +1052,7 @@ func (m Model) renderInstallStatus(s fleet.InstallStatus) string {
 	case fleet.InstallFailed:
 		label = shortInstallError(s.Err)
 	}
-	return style.Render(glyph+" ") + dimStyle.Render(truncate(label, devicePanelWidth-6))
+	return style.Render(glyph+" ") + dimStyle.Render(truncate(label, m.deviceWidth()-6))
 }
 
 // shortInstallError picks the part of an adb failure worth showing in a 30
@@ -1082,15 +1114,24 @@ func (m Model) logPanel(width, height int) string {
 // rows. A view taller than the terminal loses its top rows, because Bubble
 // Tea keeps the bottom of it.
 func (m Model) logDimensions() (logWidth, bodyHeight int) {
-	logWidth = m.width - devicePanelWidth - 4
-	if logWidth < 20 {
-		logWidth = 20
-	}
+	logWidth = max(m.width-m.deviceWidth()-4, 4)
 	bodyHeight = m.height - 3
 	if bodyHeight < 3 {
 		bodyHeight = 3
 	}
 	return logWidth, bodyHeight
+}
+
+// deviceWidth is the device panel's width, padding included. It is
+// devicePanelWidth when that leaves the log minLogWidth columns; on a
+// narrower terminal the device panel gives up columns first, down to
+// minDevicePanelWidth, so the screen still fits the terminal rather than
+// running off its right edge.
+func (m Model) deviceWidth() int {
+	if m.width == 0 {
+		return devicePanelWidth // no size yet; View draws no panels
+	}
+	return min(devicePanelWidth, max(m.width-4-minLogWidth, minDevicePanelWidth))
 }
 
 // renderLogRows flattens entries to display rows, expanding open traces, and
@@ -1244,13 +1285,13 @@ func (m Model) statusBar() string {
 	}
 
 	if m.installErr != nil {
-		return errorStyle.Render("! " + oneLine(m.installErr.Error()))
+		return m.errorBar(m.installErr)
 	}
 	if m.shotErr != nil {
-		return errorStyle.Render("! " + oneLine(m.shotErr.Error()))
+		return m.errorBar(m.shotErr)
 	}
 	if m.err != nil {
-		return errorStyle.Render("! " + oneLine(m.err.Error()))
+		return m.errorBar(m.err)
 	}
 	if m.groupsErr != nil {
 		const hint = "  │  esc: dismiss"
@@ -1371,6 +1412,27 @@ func stateLabel(d adb.Device) string {
 		return d.Serial
 	}
 	return d.State
+}
+
+// errorBar is the status bar for err. An adb error that does not fit keeps
+// its end, which is where adb puts the reason ("…: Connection reset by
+// peer"), rather than the "exit status 1: * daemon not running" it starts
+// with.
+func (m Model) errorBar(err error) string {
+	return errorStyle.Render("! " + truncateStart(oneLine(err.Error()), m.width-4))
+}
+
+// truncateStart is truncate from the other end: it fits s into width cells
+// by cutting its start, which it marks with "…".
+func truncateStart(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	over := ansi.StringWidth(s) - width
+	if over <= 0 {
+		return s
+	}
+	return "…" + ansi.TruncateLeft(s, over+1, "")
 }
 
 // truncate fits s into width terminal cells, ending it with "…" when it has
