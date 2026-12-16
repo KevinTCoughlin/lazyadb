@@ -378,3 +378,39 @@ func FuzzShellWrapper(f *testing.F) {
 		}
 	})
 }
+
+// FuzzParsePNG checks the screenshot check from both sides. Whatever a
+// device sends, ParsePNG never panics, and what it accepts opens with the
+// PNG signature and closes with an IEND chunk with nothing after it, so a
+// capture cut short is never saved as a broken file. Real encodings of any
+// size are accepted with their size, and any one of them cut short is not.
+func FuzzParsePNG(f *testing.F) {
+	f.Add([]byte(nil), uint16(1), uint16(1), uint16(0))
+	f.Add(testPNG(f, 3, 2), uint16(3), uint16(2), uint16(10))
+	f.Add([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"), uint16(1080), uint16(2424), uint16(1))
+	f.Add(pngOf(ihdr(1, 1), chunk("IEND", nil)), uint16(64), uint16(1), uint16(65535))
+	f.Fuzz(func(t *testing.T, data []byte, w, h, cut uint16) {
+		if info, err := ParsePNG(data); err == nil {
+			if !bytes.HasPrefix(data, pngSignature) || !bytes.HasSuffix(data, []byte("IEND\xaeB`\x82")) {
+				t.Fatalf("accepted %q", data)
+			}
+			if info.Width <= 0 || info.Height <= 0 {
+				t.Fatalf("accepted a %d×%d image", info.Width, info.Height)
+			}
+		} else if strings.ContainsAny(err.Error(), "\x00\x1b") {
+			t.Fatalf("error %q carries control bytes", err)
+		}
+
+		// Kept small: the encoder's time grows with the area.
+		w, h = w%257+1, h%257+1
+		good := testPNG(t, int(w), int(h))
+		if info, err := ParsePNG(good); err != nil || info != (PNGInfo{Width: int(w), Height: int(h)}) {
+			t.Fatalf("%d×%d encoding: %+v, %v", w, h, info, err)
+		}
+		if n := int(cut) % len(good); n > 0 {
+			if _, err := ParsePNG(good[:len(good)-n]); err == nil {
+				t.Fatalf("accepted %d×%d cut %d bytes short", w, h, n)
+			}
+		}
+	})
+}

@@ -64,6 +64,7 @@ const (
 	modeInstallPrompt
 	modePairCode
 	modePairAddr
+	modeShotPrompt
 )
 
 // Model is the root Bubble Tea model.
@@ -121,6 +122,20 @@ type Model struct {
 	installOpts adb.InstallOptions
 	installJobs int
 	installErr  error
+
+	// shots are the screenshots on the device panel by serial: capturing,
+	// saved, or failed, until esc dismisses them. shotSeq numbers runs, so a
+	// result from a dismissed run is dropped, and shotCtx cancels the
+	// captures in flight. shotDir is the directory last typed at the s
+	// prompt, which the next one starts from; shotAbs is where the run on
+	// screen saves.
+	shots      map[string]shotStatus
+	shotSeq    int
+	shotCtx    context.Context
+	shotCancel context.CancelFunc
+	shotDir    string
+	shotAbs    string
+	shotErr    error
 
 	store       *known.Store
 	reconnected []fleet.ReconnectResult
@@ -286,6 +301,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case installClosedMsg:
 		return m, nil
 
+	case shotMsg:
+		return m.applyShot(msg), nil
+
 	case discoverMsg:
 		// Only ever set an error here, never clear one: a discovery refresh
 		// follows every pair attempt, and clobbering pairErr with this
@@ -377,10 +395,10 @@ func waitForInstall(run *fleet.InstallRun) tea.Cmd {
 	}
 }
 
-// installTargets is the fleet when scope is fleet-wide, the scoped group's
-// members when it is a group, or just the selected device otherwise.
-// Offline and unauthorized devices are never targeted.
-func (m Model) installTargets() []string {
+// scopeTargets is what i and s act on: the fleet when scope is fleet-wide,
+// the scoped group's members when it is a group, or just the selected device
+// otherwise. Offline and unauthorized devices are never targeted.
+func (m Model) scopeTargets() []string {
 	scope, grouped := m.groupScope()
 	var serials []string
 	for i, d := range m.devices {
@@ -402,12 +420,14 @@ func (m Model) installTargets() []string {
 
 func (m Model) startInstall(apk string) (Model, tea.Cmd) {
 	m.installErr = nil
-	run, err := m.fleet.Install(m.ctx, apk, m.installTargets(), m.installOpts, m.installJobs)
+	run, err := m.fleet.Install(m.ctx, apk, m.scopeTargets(), m.installOpts, m.installJobs)
 	if err != nil {
 		m.installErr = err
 		return m, nil
 	}
 	m.install = run
+	// Finished screenshots make way for the install's rows.
+	m.shots = nil
 	return m, waitForInstall(run)
 }
 
@@ -513,16 +533,22 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.installErr = errInstallRunning
 			return m, nil
 		}
+		if m.shotsRunning() {
+			m.installErr = errShotRunning
+			return m, nil
+		}
 		if scope, ok := m.groupScope(); ok && scope.pending > 0 {
 			m.installErr = errGroupPending
 			return m, nil
 		}
-		if len(m.installTargets()) == 0 {
+		if len(m.scopeTargets()) == 0 {
 			m.installErr = errNoTargets
 			return m, nil
 		}
 		m = m.openPrompt(modeInstallPrompt)
 		m.installErr = nil
+	case "s":
+		return m.openShotPrompt(), nil
 	case "w":
 		m.pairPanel = true
 		m.pairSelected = 0
@@ -540,7 +566,15 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.install = nil
 			}
 		}
+		// Screenshots the same way: cancel the captures in flight, or
+		// dismiss the results once none are.
+		if m.shotsRunning() {
+			m = m.releaseShots()
+		} else {
+			m.shots = nil
+		}
 		m.installErr = nil
+		m.shotErr = nil
 		m.unreachable = nil
 		m.groupsErr = nil
 	}
@@ -689,6 +723,11 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.pairBusy = true
 			m.pairErr = nil
 			return m, m.pair(m.pairAddr, value)
+		case modeShotPrompt:
+			if value == "" {
+				return m, nil
+			}
+			return m.startShots(value)
 		}
 		if value == "" {
 			return m, nil
@@ -830,7 +869,13 @@ func (m Model) View() string {
 func (m Model) devicePanel(height int) string {
 	var b strings.Builder
 	title := "DEVICES"
-	if m.install != nil {
+	if len(m.shots) > 0 {
+		done, failed, total := m.shotTally()
+		title = fmt.Sprintf("SCREENSHOT %d/%d", done, total)
+		if failed > 0 {
+			title += fmt.Sprintf(" (%d failed)", failed)
+		}
+	} else if m.install != nil {
 		done, failed, total := m.install.Tally()
 		title = fmt.Sprintf("INSTALL %d/%d", done, total)
 		if failed > 0 {
@@ -885,7 +930,9 @@ func (m Model) devicePanel(height int) string {
 		// The second line is the device's serial normally, and its install
 		// result while a run is on screen — that's the line you actually
 		// want to read during a fan-out.
-		if status, ok := statuses[d.Serial]; ok {
+		if shot, ok := m.shots[d.Serial]; ok {
+			b.WriteString("  " + m.renderShotStatus(shot))
+		} else if status, ok := statuses[d.Serial]; ok {
 			b.WriteString("  " + m.renderInstallStatus(status))
 		} else {
 			b.WriteString(dimStyle.Render("  " + stateLabel(d)))
@@ -940,10 +987,7 @@ func shortInstallError(err error) string {
 		}
 	}
 	// No reason code: keep the tail, which is where adb puts the detail.
-	if colon := strings.LastIndex(msg, ": "); colon != -1 && colon+2 < len(msg) {
-		return msg[colon+2:]
-	}
-	return msg
+	return errTail(msg)
 }
 
 func (m Model) logPanel(width, height int) string {
@@ -1137,12 +1181,17 @@ func (m Model) statusBar() string {
 	case modeFilter:
 		return statusStyle.Render("/" + m.input.View() + "  pkg:NAME or pid:N for a process  enter: apply  esc: clear")
 	case modeInstallPrompt:
-		scope := fmt.Sprintf("%d device(s)", len(m.installTargets()))
+		scope := fmt.Sprintf("%d device(s)", len(m.scopeTargets()))
 		return statusStyle.Render("install apk → " + scope + ": " + m.input.View() + "  enter: run  esc: cancel")
+	case modeShotPrompt:
+		return m.shotPrompt()
 	}
 
 	if m.installErr != nil {
 		return errorStyle.Render("! " + oneLine(m.installErr.Error()))
+	}
+	if m.shotErr != nil {
+		return errorStyle.Render("! " + oneLine(m.shotErr.Error()))
 	}
 	if m.err != nil {
 		return errorStyle.Render("! " + oneLine(m.err.Error()))
@@ -1155,6 +1204,9 @@ func (m Model) statusBar() string {
 		return errorStyle.Render(note)
 	}
 
+	if len(m.shots) > 0 {
+		return m.shotBar()
+	}
 	if m.install != nil {
 		done, failed, total := m.install.Tally()
 		state := fmt.Sprintf("install %s  %d/%d", filepath.Base(m.install.APK), done, total)
@@ -1180,7 +1232,7 @@ func (m Model) statusBar() string {
 	if dropped := m.fleet.Dropped(); dropped > 0 {
 		state += fmt.Sprintf("  %d dropped", dropped)
 	}
-	help := "tab: scroll log  j/k: device  p: mute device  a: scope  e: level  i: install  /: filter  space: pause  q: quit"
+	help := "tab: scroll log  j/k: device  p: mute device  a: scope  e: level  i: install  s: screenshot  /: filter  space: pause  q: quit"
 	if m.logFocus {
 		help = "j/k: scroll  ^u/^d: page  g/G: top/bottom  enter: fold  e: level  p: pause  tab: devices  q: quit"
 	}

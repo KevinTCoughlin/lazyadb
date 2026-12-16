@@ -1,8 +1,10 @@
 package fleet
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every logcat line is device-controlled text: any app can log anything,
@@ -114,6 +116,52 @@ func FuzzParseStampedLine(f *testing.F) {
 		}
 		if !strings.HasSuffix(raw, line.Text) {
 			t.Fatalf("text %q is not the tail of %q", line.Text, raw)
+		}
+	})
+}
+
+// FuzzShotName checks the screenshot file name built from a device's model
+// and serial, both of which the device (or whoever named its mDNS service)
+// controls. Whatever they are, the name stays inside the directory it is
+// saved in: one path element of safe characters, not hidden, not a flag,
+// bounded, and ending in the time it was taken.
+func FuzzShotName(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"Pixel_10", "57220DLCR001SH"},
+		{"", "192.168.1.40:37155"},
+		{"../../../etc/passwd", "-rf"},
+		{"con", "nul"},
+		{"测试设备📱", "\x1b]52;c;eA==\x07"},
+		{"...", "---"},
+		{strings.Repeat("ab", 100), strings.Repeat(".", 100)},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+	const stamp = "_20261216-031500"
+	at := time.Date(2026, 12, 16, 3, 15, 0, 0, time.Local)
+	f.Fuzz(func(t *testing.T, model, serial string) {
+		name := ShotName(model, serial, at)
+		if ShotName(model, serial, at) != name {
+			t.Fatal("not deterministic")
+		}
+		prefix, ok := strings.CutSuffix(name, stamp)
+		if !ok || prefix == "" {
+			t.Fatalf("%q does not end in the time", name)
+		}
+		if len(name) > 2*maxNamePart+1+len(stamp) {
+			t.Fatalf("%q is %d bytes", name, len(name))
+		}
+		if strings.Trim(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != "" {
+			t.Fatalf("%q has an unsafe character", name)
+		}
+		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "_") {
+			t.Fatalf("%q starts badly", name)
+		}
+		if strings.Contains(name, "__") {
+			t.Fatalf("%q has an empty part", name)
+		}
+		if filepath.Base(name+".png") != name+".png" {
+			t.Fatalf("%q is not one path element", name)
 		}
 	})
 }

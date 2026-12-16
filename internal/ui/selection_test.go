@@ -39,7 +39,7 @@ func TestSelectionFollowsDeviceWhenListChanges(t *testing.T) {
 	if got := m.devices[m.selected].Serial; got != "c" {
 		t.Fatalf("after a device appeared above, selected = %q, want c", got)
 	}
-	if got := m.installTargets(); len(got) != 1 || got[0] != "c" {
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "c" {
 		t.Errorf("install targets = %v, want [c]", got)
 	}
 }
