@@ -231,10 +231,10 @@ func TestScreenshotDir(t *testing.T) {
 func TestShotName(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ model, serial, want string }{
-		{"Pixel_10", "57220DLCR001SH", "Pixel_10_57220DLCR001SH_20261216-031500"},
+		{"Pixel_10", "FAKE10SERIAL01", "Pixel_10_FAKE10SERIAL01_20261216-031500"},
 		{"", "emulator-5554", "emulator-5554_20261216-031500"},
 		{"SM-A166U1", "192.168.1.40:37155", "SM-A166U1_192.168.1.40_37155_20261216-031500"},
-		{"", "adb-57220DLCR001SH-x._adb-tls-connect._tcp", "adb-57220DLCR001SH-x._adb-tls-connect._tcp_20261216-031500"},
+		{"", "adb-FAKE10SERIAL01-x._adb-tls-connect._tcp", "adb-FAKE10SERIAL01-x._adb-tls-connect._tcp_20261216-031500"},
 		{"../../etc", "-rf", "etc_rf_20261216-031500"},
 		{"测试 phone", ".hidden.", "phone_hidden_20261216-031500"},
 		{"", "", "device_20261216-031500"},

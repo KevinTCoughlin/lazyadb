@@ -127,7 +127,7 @@ func FuzzParseStampedLine(f *testing.F) {
 // bounded, and ending in the time it was taken.
 func FuzzShotName(f *testing.F) {
 	for _, seed := range [][2]string{
-		{"Pixel_10", "57220DLCR001SH"},
+		{"Pixel_10", "FAKE10SERIAL01"},
 		{"", "192.168.1.40:37155"},
 		{"../../../etc/passwd", "-rf"},
 		{"con", "nul"},

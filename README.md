@@ -437,7 +437,7 @@ there, and `~` is your home directory (`~` alone, or `~/` ahead of a path). The 
 directory you entered, so the next capture is `s`, `enter`.
 
 - **Files** are named `MODEL_SERIAL_YYYYMMDD-HHMMSS.png`, for example
-  `Pixel_10_57220DLCR001SH_20261216-031500.png`, with one timestamp for
+  `Pixel_10_FAKE10SERIAL01_20261216-031500.png`, with one timestamp for
   the whole capture. Each part keeps only letters, digits, `.`, and `-`, so
   a wifi device's `host:port` becomes `host_port`.
 - **Never overwritten.** A name already taken gets `_001`, `_002`, and so
