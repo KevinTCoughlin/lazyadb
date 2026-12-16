@@ -406,6 +406,10 @@ How groups behave at the edges:
   (`esc` dismisses it), and the groups that last parsed are kept; a scoped
   group that is gone from the file goes back to the whole fleet.
 
+On a terminal narrower than 74 columns the device panel gives up columns
+to the log, down to 14, and long names and serials end in `…`. Errors in
+the status bar that do not fit keep their end, where adb puts the reason.
+
 `-mouse` is off by default because once a program takes the mouse, most
 terminals need a modifier (often `shift`) held to drag-select and copy text.
 

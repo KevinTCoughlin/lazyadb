@@ -819,6 +819,11 @@ func FuzzPairPanel(f *testing.F) {
 			if rows := strings.Count(view, "\n") + 1; rows > m.height {
 				t.Fatalf("op %d: %d rows on a %d-row terminal:\n%s", i, rows, m.height, view)
 			}
+			for _, row := range strings.Split(view, "\n") {
+				if w := lipgloss.Width(row); w > m.width {
+					t.Fatalf("op %d: a %d-cell row on a %d-column terminal:\n%s", i, w, m.width, view)
+				}
+			}
 		}
 	})
 }

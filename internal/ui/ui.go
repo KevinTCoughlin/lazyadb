@@ -29,10 +29,11 @@ const (
 	// devicePanelWidth is the device panel's width, padding included,
 	// when the terminal has room for it beside a minLogWidth log.
 	devicePanelWidth = 30
-	// minDevicePanelWidth is as narrow as the device panel gets on a
-	// narrow terminal, and minLogWidth the log panel.
-	minDevicePanelWidth = 12
-	minLogWidth         = 20
+	// On a narrower terminal the device panel gives way to the log, which
+	// is what you are there to read, down to minDevicePanelWidth: room
+	// for "Pixel 10" and the start of its serial.
+	minDevicePanelWidth = 14
+	minLogWidth         = 40
 	maxBufferedLines    = 5000
 	// wheelStep is how many log entries one mouse-wheel notch moves.
 	wheelStep = 3

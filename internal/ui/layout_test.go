@@ -45,7 +45,7 @@ func assertFits(t *testing.T, view string, width, height int, what string) []str
 
 func TestViewFitsNarrowTerminals(t *testing.T) {
 	t.Parallel()
-	for _, width := range []int{24, 34, 40, 50, 53, 54, 80, 120} {
+	for _, width := range []int{24, 30, 40, 50, 57, 58, 73, 74, 80, 120} {
 		for _, height := range []int{6, 10, 24} {
 			m := sized(modelWithLines(t, 40), width, height)
 			m = update(m, devicesMsg{devices: []adb.Device{
@@ -53,8 +53,11 @@ func TestViewFitsNarrowTerminals(t *testing.T) {
 				{Serial: mdnsSerial, State: "device", Model: "Pixel_10"},
 			}})
 			rows := assertFits(t, m.View(), width, height, "device list")
-			if !strings.Contains(rows[1], "DEVICES") || !strings.Contains(rows[1], "LOGCAT") {
+			if width >= 30 && (!strings.Contains(rows[1], "DEVICES") || !strings.Contains(rows[1], "LOGCAT")) {
 				t.Errorf("%dx%d: titles missing from %q", width, height, rows[1])
+			}
+			if width >= 30 && !strings.Contains(rows[2], "Pixel 10") {
+				t.Errorf("%dx%d: the device panel has no room for its name: %q", width, height, rows[2])
 			}
 
 			// An adb error that spans lines and runs far past the edge.

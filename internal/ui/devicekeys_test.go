@@ -680,6 +680,11 @@ func FuzzDeviceList(f *testing.F) {
 					t.Fatalf("op %d: control character %U drawn", i, r)
 				}
 			}
+			for _, row := range strings.Split(view, "\n") {
+				if w := ansi.StringWidth(row); w > width {
+					t.Fatalf("op %d: a %d-cell row on a %dx%d terminal", i, w, width, height)
+				}
+			}
 			if !m.logFocus || m.logSel < 0 {
 				if fresh := m.refreshLogView().View(); fresh != view {
 					t.Fatalf("op %d: the log on screen is stale", i)
