@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -531,6 +532,56 @@ func TestSelectedFailureWithoutError(t *testing.T) {
 	}
 }
 
+// fuzzShot drives screenshots for FuzzDeviceList without taking any: s
+// and enter, a run put straight onto the panel, and results for any device,
+// which the model must take or drop. The fleet has no adb and the fuzzer
+// drops commands, so no capture runs. The prompt starts in base, and the
+// keys typed into it only add to the end, so enter only ever creates
+// directories under base.
+func fuzzShot(m Model, op byte, word, base string) Model {
+	var msg tea.Msg
+	switch op % 5 {
+	case 0:
+		next, _ := m.Update(keyMsg("s"))
+		m = next.(Model)
+		if m.mode == modeShotPrompt {
+			m.input.SetValue(base + string(filepath.Separator))
+			m.input.CursorEnd()
+		}
+		return m
+	case 1:
+		msg = keyMsg("enter")
+	case 2:
+		if m.shotRefused() == nil {
+			m.shots = maps.Clone(m.shots)
+			if m.shots == nil {
+				m.shots = make(map[string]shotStatus)
+			}
+			m.shotSeq++
+			free, _ := m.shotTargets()
+			for _, serial := range free {
+				m.shots[serial] = shotStatus{seq: m.shotSeq, started: time.Now()}
+			}
+			m.shotAbs = "/tmp/" + word
+		}
+		return m.refreshLogView()
+	default:
+		serial := word
+		if len(m.devices) > 0 {
+			serial = m.devices[int(op)%len(m.devices)].Serial
+		}
+		shot := shotMsg{seq: m.shotSeq, serial: serial}
+		if op%5 == 3 {
+			shot.shot = fleet.Shot{Serial: serial, Path: "/tmp/" + word + ".png", Bytes: int(op) << 12, Width: 1080, Height: 2424}
+		} else {
+			shot.err = errors.New(word)
+		}
+		msg = shot
+	}
+	next, _ := m.Update(msg)
+	return next.(Model)
+}
+
 // Every frame of the device list is exactly the terminal's height, and the
 // log never shows stale rows: what is on screen is what a fresh render of
 // the current state would draw. Device text, log text and errors reach the
@@ -540,6 +591,10 @@ func FuzzDeviceList(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}, "Pixel_10|R3CN|hello\tworld")
 	f.Add([]byte{6, 5, 0, 7, 1, 0, 18, 9, 9, 9}, "测试设备📱|\x1b]52;c;eA==\x07|\x1b[2Jboom")
 	f.Add([]byte{19, 2, 2, 2, 12, 11, 3, 4, 13}, strings.Repeat("ｗｉｄｅ", 30)+"|a|b\n\nc")
+	// Screenshots: two devices, s, a key typed into the prompt, enter, a
+	// run put on the panel, results, and s again.
+	f.Add([]byte{54, 200, 1, 201, 202, 203, 204, 208, 7, 210, 18, 213}, "Pixel_10|R3CN|x")
+	shotBase := f.TempDir()
 	f.Fuzz(func(t *testing.T, ops []byte, text string) {
 		if len(ops) > 64 {
 			ops = ops[:64]
@@ -592,6 +647,10 @@ func FuzzDeviceList(f *testing.F) {
 				next, _ := m.Update(tea.MouseMsg{X: int(op) % width, Y: 3, Button: tea.MouseButtonWheelDown + tea.MouseButton(op%2), Action: tea.MouseActionPress})
 				m = next.(Model)
 			default:
+				if op >= 200 {
+					m = fuzzShot(m, op, word(i), shotBase)
+					break
+				}
 				next, _ := m.Update(keyMsg(keys[op%20]))
 				m = next.(Model)
 			}

@@ -144,7 +144,7 @@ func TestInstallTargetsTheGroup(t *testing.T) {
 	}})
 	m = press(m, "a")
 	m = press(m, "a") // emus: no members
-	if got := m.installTargets(); len(got) != 0 {
+	if got := m.scopeTargets(); len(got) != 0 {
 		t.Errorf("emus targets %q", got)
 	}
 	m = press(m, "i")
@@ -152,7 +152,7 @@ func TestInstallTargetsTheGroup(t *testing.T) {
 		t.Errorf("empty group: err=%v", m.installErr)
 	}
 	m = press(m, "a") // lab
-	if got := m.installTargets(); len(got) != 1 || got[0] != "a" {
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "a" {
 		t.Errorf("lab targets %q, want [a]", got)
 	}
 	m = press(m, "i")
@@ -251,6 +251,10 @@ func TestGroupRulesReadProperties(t *testing.T) {
 	if !errors.Is(m.installErr, errGroupPending) {
 		t.Errorf("install while matching: err=%v mode=%d", m.installErr, m.mode)
 	}
+	m = press(m, "s")
+	if !errors.Is(m.shotErr, errGroupPending) || m.mode != modeNormal {
+		t.Errorf("screenshot while matching: err=%v mode=%d", m.shotErr, m.mode)
+	}
 	m = drain(t, m, cmd)
 
 	if h := header(m); !strings.Contains(h, "group sam · 1 device · 1 not read") {
@@ -262,7 +266,7 @@ func TestGroupRulesReadProperties(t *testing.T) {
 	if fake.getprops("OFF") != 0 {
 		t.Error("read an offline device")
 	}
-	if got := m.installTargets(); len(got) != 1 || got[0] != "R3CN" {
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "R3CN" {
 		t.Errorf("targets %q", got)
 	}
 

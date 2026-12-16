@@ -89,6 +89,9 @@ Early. What works today:
   device that *is* advertising is listed once, under its live address.
 - **Parallel install** — `i` installs an APK to every online device at once,
   with per-device results. One device failing never aborts the others.
+- **Screenshots** — `s` saves a screenshot of every online device in the
+  current scope at once, into a directory you name, with each device's
+  result on its row. See [Screenshots](#screenshots).
 - **getprop diff** — `lazyadb props` reads `getprop` from every device at
   once and lists only the properties that differ between them, after a
   curated set that is always shown: manufacturer, model, Android release, API
@@ -417,12 +420,46 @@ terminals need a modifier (often `shift`) held to drag-select and copy text.
 | `e` | cycle minimum level: all → warnings → errors |
 | `w` | open the wireless pairing panel (`enter` pairs/connects, `p` pairs with a QR code, `d` disconnects or forgets) |
 | `i` | install an APK across the current scope |
+| `s` | save a screenshot of each device in the current scope to a directory |
 | `/` | filter by substring (message or tag), plus `pkg:NAME` and `pid:N` tokens; `enter` applies, `esc` clears |
 | `p` | mute/unmute the selected device (device panel); pause the log (log panel) |
 | `space` | pause the log |
 | `c` | clear the buffer |
 | `r` | rescan for devices now, and re-read `groups.toml` |
 | `q` | quit |
+
+### Screenshots
+
+`s` asks for a directory, then captures the screen of every online device
+in the scope (`a`: the fleet, the selected device, or a group) at once,
+with `adb exec-out screencap -p`. The directory is created if it is not
+there, and `~/` is your home directory. The prompt starts from the last
+directory you entered, so the next capture is `s`, `enter`.
+
+- **Files** are named `MODEL_SERIAL_YYYYMMDD-HHMMSS.png`, for example
+  `Pixel_10_57220DLCR001SH_20261216-031500.png`, with one timestamp for
+  the whole capture. Each part keeps only letters, digits, `.`, and `-`, so
+  a wifi device's `host:port` becomes `host_port`.
+- **Never overwritten.** A name already taken gets `_001`, `_002`, and so
+  on. Names are claimed atomically, so devices saving into one directory
+  at once never collide.
+- **Whole images only.** lazyadb checks that what the device sent is one
+  complete PNG (every chunk present with a valid CRC, nothing after the
+  end) before writing it. A capture that is cut short, or a device that
+  prints an error instead (`screencap: not found`), fails with that reason
+  and leaves no file. Each device has 30 seconds.
+- **Per-device results.** The device panel shows `SCREENSHOT 2/3` and each
+  row's `saved 1.2 MiB` or reason. The status bar shows the selected
+  device's file name and pixel size, or its whole error. `esc` cancels
+  captures still running, and dismisses the results once they are done.
+- **Busy devices are skipped.** Pressing `s` again while some devices are
+  still capturing takes the rest, and the prompt says how many are busy.
+- **One fan-out at a time.** `s` waits for a running install and `i`
+  waits for running captures. A finished install's results make way for
+  the screenshots, and the other way round.
+
+Screenshots show whatever is on the screen, including notifications and
+personal data. Apps that block capture (`FLAG_SECURE`) come out black.
 
 ### MCP server
 
