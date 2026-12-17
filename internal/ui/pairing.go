@@ -171,7 +171,9 @@ func relativeTime(now, t time.Time) string {
 }
 
 func (m Model) discover() tea.Cmd {
+	done := m.polls.start(&m.polls.sweeping)
 	return func() tea.Msg {
+		defer done()
 		services, err := m.fleet.Discover(m.ctx)
 		return discoverMsg{services: services, err: err}
 	}

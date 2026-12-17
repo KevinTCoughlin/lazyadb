@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
-	"os/exec"
 	"strings"
 	"unicode/utf8"
 )
@@ -27,7 +26,8 @@ var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 // an error message printed in place of the image, is an error and not a
 // broken file.
 func (c *Client) Screencap(ctx context.Context, serial string) ([]byte, PNGInfo, error) {
-	cmd := exec.CommandContext(ctx, c.Binary, "-s", serial, "exec-out", "screencap", "-p")
+	cmd, done := c.command(ctx, "-s", serial, "exec-out", "screencap", "-p")
+	defer done()
 	stdout := &cappedBuffer{limit: MaxScreencapBytes}
 	var stderr strings.Builder
 	cmd.Stdout = stdout

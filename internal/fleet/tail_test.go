@@ -170,3 +170,125 @@ func TestTailStampsLinesWithTheirProcessName(t *testing.T) {
 		t.Fatal("no line arrived")
 	}
 }
+
+// replayADB is a fake adb whose logcat prints the lines in logFile and then
+// streams nothing until killed, as a quiet device does.
+func replayADB(t *testing.T) (bin, devicesFile, logFile string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	dir := t.TempDir()
+	devicesFile = filepath.Join(dir, "devices")
+	logFile = filepath.Join(dir, "log")
+	script := `#!/bin/sh
+if [ "$1" = "devices" ]; then
+  echo "List of devices attached"
+  cat "` + devicesFile + `"
+  exit 0
+fi
+shift 2
+if [ "$1" = "shell" ]; then
+  exit 1
+fi
+cat "` + logFile + `"
+exec sleep 60
+`
+	bin = filepath.Join(dir, "adb")
+	writeFile(t, bin, script)
+	if err := os.Chmod(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, devicesFile, logFile
+}
+
+// nextTexts reads n lines from the fleet, failing if they do not arrive.
+func nextTexts(t *testing.T, f *Fleet, n int) []string {
+	t.Helper()
+	var got []string
+	for len(got) < n {
+		select {
+		case line := <-f.Lines():
+			got = append(got, line.Text)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("got %q, want %d lines", got, n)
+		}
+	}
+	return got
+}
+
+// noMoreLines fails if the fleet delivers another line soon.
+func noMoreLines(t *testing.T, f *Fleet) {
+	t.Helper()
+	select {
+	case line := <-f.Lines():
+		t.Errorf("unexpected line %q", line.Text)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// waitForLastSeen polls until serial's ended tail has recorded its last line.
+func waitForLastSeen(t *testing.T, f *Fleet, serial, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.mu.Lock()
+		got := f.lastSeen[serial]
+		f.mu.Unlock()
+		if got == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("last seen line for %s = %q, want %q", serial, got, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A device that logged nothing while it was away replays, through -T 1, the
+// line its last tail ended on. That line was shown once already, and is not
+// shown again; a line logged in the gap is.
+func TestReattachDropsTheReplayedLine(t *testing.T) {
+	bin, devices, log := replayADB(t)
+	f := New(adb.New(bin), 64)
+	defer f.Close()
+	ctx := context.Background()
+
+	writeFile(t, log, "E/App( 1): crash\n")
+	writeFile(t, devices, "a\tdevice\n")
+	if _, err := f.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextTexts(t, f, 1); got[0] != "crash" {
+		t.Fatalf("first attach read %q", got)
+	}
+
+	// The device drops, its tail ends on the last line it read, and the
+	// device comes back holding logged.
+	cycle := func(last, logged string) {
+		t.Helper()
+		writeFile(t, devices, "")
+		if _, err := f.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitForLastSeen(t, f, "a", last)
+		writeFile(t, log, logged)
+		writeFile(t, devices, "a\tdevice\n")
+		if _, err := f.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Quiet while away: logcat -T 1 replays the crash line.
+	cycle("E/App( 1): crash", "E/App( 1): crash\nI/App( 1): restarted\n")
+	if got := nextTexts(t, f, 1); got[0] != "restarted" {
+		t.Errorf("after a quiet reattach read %q, want only the new line", got)
+	}
+	noMoreLines(t, f)
+
+	// Logged while away: the replayed line is new, and kept.
+	cycle("I/App( 1): restarted", "W/App( 1): while away\n")
+	if got := nextTexts(t, f, 1); got[0] != "while away" {
+		t.Errorf("after a reattach with news read %q", got)
+	}
+}

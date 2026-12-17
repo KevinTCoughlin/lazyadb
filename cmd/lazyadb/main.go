@@ -79,6 +79,10 @@ func buildInfoFrom(info *debug.BuildInfo) (v, c, d string) {
 // commands they carry still running on the devices.
 var stopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 
+// settleTimeout bounds how long exiting waits for the adb processes still
+// running to be killed and reaped.
+const settleTimeout = 2 * time.Second
+
 // errUsage reports bad command-line arguments that the flag package has
 // already explained, so main exits without printing them again.
 var errUsage = errors.New("usage")
@@ -149,6 +153,10 @@ func run(args []string, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Wr
 	}
 
 	client := adb.New(*binary)
+	// Runs last, after whatever was running has had its context cancelled:
+	// every path below cancels its own on the way out. Exiting without
+	// waiting could leave an adb process running on its own (see Settle).
+	defer client.Settle(settleTimeout)
 	groupsPath := *groupsFile
 	if groupsPath == "" {
 		// Unknown only without a home directory; loadGroups says so if a

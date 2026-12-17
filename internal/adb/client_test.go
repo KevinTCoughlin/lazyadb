@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // scriptADB writes a fake adb that records its arguments, one per line, to
@@ -346,5 +347,37 @@ func TestOutputHonoursContext(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Errorf("Devices took %v after its context expired", elapsed)
+	}
+}
+
+// A line far longer than logd ever stores is cut to MaxLineBytes, on a rune
+// boundary, and marked; the lines around it come through whole.
+func TestLogcatCapsLongLines(t *testing.T) {
+	dir := t.TempDir()
+	long := "I/Long( 1): " + strings.Repeat("é", 32<<10) // 64 KiB of two-byte runes
+	if err := os.WriteFile(filepath.Join(dir, "log"), []byte("I/x( 1): before\n"+long+"\nI/x( 1): after\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin, _ := scriptADB(t, "cat '"+filepath.Join(dir, "log")+"'")
+	stream, err := New(bin).Logcat(context.Background(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := stream.Scan(func(line string) { got = append(got, line) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0] != "I/x( 1): before" || got[2] != "I/x( 1): after" {
+		t.Fatalf("lines = %d, around the long one: %q", len(got), []string{got[0], got[len(got)-1]})
+	}
+	cut := got[1]
+	if !strings.HasPrefix(long, strings.TrimSuffix(cut, "…")) || !strings.HasSuffix(cut, "…") {
+		t.Errorf("long line not cut to a marked prefix")
+	}
+	if n := len(strings.TrimSuffix(cut, "…")); n > MaxLineBytes || n < MaxLineBytes-utf8.UTFMax {
+		t.Errorf("kept %d bytes, want just under %d", n, MaxLineBytes)
+	}
+	if !utf8.ValidString(cut) {
+		t.Error("the cut split a rune")
 	}
 }

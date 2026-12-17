@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 )
@@ -68,5 +69,33 @@ func TestLinesMsgAppendsTheWholeBatch(t *testing.T) {
 	next, _ = m.Update(linesMsg{{Serial: "a", Text: "while paused"}})
 	if m = next.(Model); m.logs.Len() != 200 {
 		t.Errorf("paused log took a batch: %d entries", m.logs.Len())
+	}
+}
+
+// Lines that trickle in within a frame of each other are drawn together, so
+// a steady stream costs a redraw per frame, not one per line or two.
+func TestWaitForLineGathersAFrame(t *testing.T) {
+	t.Parallel()
+	ch := make(chan fleet.Line, 16)
+	go func() {
+		for i := range 5 {
+			ch <- fleet.Line{Serial: "a", Text: fmt.Sprint(i)}
+			time.Sleep(lineBatchWindow / 10)
+		}
+	}()
+	got := waitForLine(ch)().(linesMsg)
+	if len(got) < 3 {
+		t.Errorf("a wait took %d of 5 lines arriving within one frame", len(got))
+	}
+
+	// A lone line is not held much past the window.
+	lone := make(chan fleet.Line, 1)
+	lone <- fleet.Line{Serial: "a", Text: "alone"}
+	start := time.Now()
+	if got := waitForLine(lone)().(linesMsg); len(got) != 1 {
+		t.Errorf("lone wait took %d lines", len(got))
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("a lone line waited %v", took)
 	}
 }
