@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
 )
 
 // DefaultBinary is used when no explicit adb path is configured.
@@ -22,6 +25,37 @@ const DefaultBinary = "adb"
 // Client runs adb subcommands.
 type Client struct {
 	Binary string
+	// running counts the adb processes started and not yet waited for; see
+	// Settle.
+	running atomic.Int64
+}
+
+// command is exec.CommandContext for adb. The process counts as running,
+// for Settle, until done is called, which must come after it has been
+// waited for (or failed to start).
+func (c *Client) command(ctx context.Context, args ...string) (cmd *exec.Cmd, done func()) {
+	c.running.Add(1)
+	var once sync.Once
+	return exec.CommandContext(ctx, c.Binary, args...), func() { once.Do(func() { c.running.Add(-1) }) }
+}
+
+// Settle waits, up to timeout, until every adb process the client started
+// has exited and been reaped, and reports whether they all had. Call it
+// after cancelling their contexts, before the program exits.
+//
+// A cancelled context's process is killed from a goroutine of the exec
+// package's, which the program exiting can beat. That process then runs on
+// with nothing left to stop it: a device listing a wedged adb server never
+// answers, or a logcat of a device that has gone quiet, outlived lazyadb.
+func (c *Client) Settle(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for c.running.Load() > 0 {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return true
 }
 
 // New returns a Client bound to binary, or to adb on PATH when binary is empty.
@@ -134,7 +168,8 @@ func (c *Client) Install(ctx context.Context, serial, apk string, opts InstallOp
 	args = append(args, opts.ExtraArgs...)
 	args = append(args, apk)
 
-	cmd := exec.CommandContext(ctx, c.Binary, args...)
+	cmd, done := c.command(ctx, args...)
+	defer done()
 	raw, err := cmd.CombinedOutput()
 	output := strings.TrimSpace(cleanOutput(string(raw)))
 	return output, installError(output, err)
@@ -178,6 +213,9 @@ func lastLine(output string) string {
 type Stream struct {
 	cmd    *exec.Cmd
 	stdout io.ReadCloser
+	// done ends the process's count in its Client, once Scan has waited
+	// for it.
+	done func()
 
 	once sync.Once
 }
@@ -186,18 +224,20 @@ type Stream struct {
 // and must Close it; cancelling ctx also tears the subprocess down.
 func (c *Client) Logcat(ctx context.Context, serial string, extra ...string) (*Stream, error) {
 	args := append([]string{"-s", serial, "logcat", "-v", "brief"}, extra...)
-	cmd := exec.CommandContext(ctx, c.Binary, args...)
+	cmd, done := c.command(ctx, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		done()
 		return nil, err
 	}
 	// logcat is chatty on stderr about buffer switches; we don't want it
 	// interleaved into the fleet view.
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
+		done()
 		return nil, fmt.Errorf("adb -s %s logcat: %w", serial, err)
 	}
-	return &Stream{cmd: cmd, stdout: stdout}, nil
+	return &Stream{cmd: cmd, stdout: stdout, done: done}, nil
 }
 
 // LogcatDump returns the newest lines of serial's log and exits, rather
@@ -218,6 +258,26 @@ func (c *Client) LogcatDump(ctx context.Context, serial string, lines int) ([]st
 	return kept, nil
 }
 
+// MaxLineBytes is the longest log line a Stream passes on whole; a longer
+// one is cut there and ends in "…". logd stores at most about 4 KiB per
+// entry, so a real line never comes near it. Something that writes far
+// longer lines to adb's pipe, though, made every one of the log buffer's
+// thousands of entries as long: 64 KiB lines held over a gigabyte.
+const MaxLineBytes = 8 << 10
+
+// capLine is a line of at most MaxLineBytes, plus the "…" marking a cut.
+// The cut lands on a rune boundary, so it adds no invalid UTF-8.
+func capLine(b []byte) string {
+	if len(b) <= MaxLineBytes {
+		return string(b)
+	}
+	cut := MaxLineBytes
+	for cut > 0 && !utf8.RuneStart(b[cut]) {
+		cut--
+	}
+	return string(b[:cut]) + "…"
+}
+
 // Scan calls fn for every line until the stream ends or is closed. It returns
 // nil on a clean end-of-stream, including the case where Close killed the
 // subprocess.
@@ -225,10 +285,11 @@ func (s *Stream) Scan(fn func(string)) error {
 	scanner := bufio.NewScanner(s.stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		fn(cleanLine(scanner.Text()))
+		fn(cleanLine(capLine(scanner.Bytes())))
 	}
 	err := scanner.Err()
 	waitErr := s.cmd.Wait()
+	s.done()
 	// Close shuts the pipe under a blocked read, which surfaces here as
 	// os.ErrClosed. That is the documented way to stop a stream, not a
 	// read failure.
@@ -269,7 +330,8 @@ func (c *Client) output(ctx context.Context, args ...string) (string, error) {
 // on stdout and may still exit non-zero (connect, pair): it keeps stdout
 // when the command fails, where output drops it.
 func (c *Client) reasonOutput(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, c.Binary, args...)
+	cmd, done := c.command(ctx, args...)
+	defer done()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -285,7 +347,8 @@ func (c *Client) reasonOutput(ctx context.Context, args ...string) (string, erro
 // needs the carriage returns and line breaks exactly as adb sent them. They
 // must clean what they parse out of it before it can reach the terminal.
 func (c *Client) rawOutput(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, c.Binary, args...)
+	cmd, done := c.command(ctx, args...)
+	defer done()
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

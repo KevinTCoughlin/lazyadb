@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -91,7 +90,8 @@ func (c *Client) Shell(ctx context.Context, serial, command string, opts ShellOp
 
 	stdout := &capture{limit: limit + maxMarkerLen, tail: maxMarkerLen}
 	stderr := &capture{limit: limit}
-	cmd := exec.CommandContext(ctx, c.Binary, "-s", serial, "shell", wrapped)
+	cmd, done := c.command(ctx, "-s", serial, "shell", wrapped)
+	defer done()
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	// If adb is killed (timeout) while something it started still holds

@@ -27,7 +27,7 @@ const connectPollInterval = 500 * time.Millisecond
 // Discover lists devices on the network that are either waiting to be paired
 // or already paired and connectable.
 func (f *Fleet) Discover(ctx context.Context) ([]adb.MDNSService, error) {
-	return f.client.MDNSServices(ctx)
+	return listWithin(ctx, "adb mdns services", f.client.MDNSServices)
 }
 
 // Connect attaches to an already-paired device at host:port.

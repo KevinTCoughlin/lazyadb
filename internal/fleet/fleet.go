@@ -7,6 +7,8 @@ package fleet
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,6 +62,9 @@ type Fleet struct {
 	// attached holds every serial that has been tailed this session, so a
 	// reattach can be told apart from a first attach.
 	attached map[string]bool
+	// lastSeen is the last line each serial's most recent tail read, which
+	// a reattach's -T 1 may replay.
+	lastSeen map[string]string
 	dropped  int
 }
 
@@ -80,6 +85,7 @@ func New(client *adb.Client, buffer int) *Fleet {
 		lines:    make(chan Line, buffer),
 		tails:    make(map[string]*tailHandle),
 		attached: make(map[string]bool),
+		lastSeen: make(map[string]string),
 	}
 }
 
@@ -106,7 +112,7 @@ func (f *Fleet) Dropped() int {
 // cancelling tails for ones that went away. ctx governs the tails it starts,
 // so cancelling it shuts the whole fleet down.
 func (f *Fleet) Refresh(ctx context.Context) ([]adb.Device, error) {
-	found, err := f.client.Devices(ctx)
+	found, err := listWithin(ctx, "adb devices", f.client.Devices)
 	if err != nil {
 		return nil, err
 	}
@@ -131,12 +137,30 @@ func (f *Fleet) Refresh(ctx context.Context) ([]adb.Device, error) {
 			tailCtx, cancel := context.WithCancel(ctx)
 			h := &tailHandle{cancel: cancel}
 			f.tails[serial] = h
-			go f.tail(tailCtx, h, serial, f.logcatArgs(serial))
+			go f.tail(tailCtx, h, serial, f.logcatArgs(serial), f.lastSeen[serial])
 		}
 	}
 	f.mu.Unlock()
 
 	return found, nil
+}
+
+// listTimeout bounds one device listing or mDNS sweep. Both answer in
+// milliseconds from a working adb server, and both are repeated on a timer,
+// so one that hangs (a wedged server answers nothing) is killed rather than
+// waited on: otherwise its adb process lived as long as the session did.
+var listTimeout = 10 * time.Second
+
+// listWithin runs list under listTimeout, naming what timed out when it
+// does; the error from a killed adb is only "signal: killed".
+func listWithin[T any](ctx context.Context, what string, list func(context.Context) (T, error)) (T, error) {
+	listCtx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	found, err := list(listCtx)
+	if err != nil && ctx.Err() == nil && errors.Is(listCtx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("%s: no answer in %s", what, listTimeout)
+	}
+	return found, err
 }
 
 // Close stops every running tail.
@@ -158,7 +182,10 @@ func (f *Fleet) logcatArgs(serial string) []string {
 	return []string{"-T", strconv.Itoa(firstAttachBacklog)}
 }
 
-func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []string) {
+// tail streams serial's log into the fleet until ctx ends or logcat does.
+// seen is the last line the serial's previous tail read, empty on its first.
+func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []string, seen string) {
+	var last string
 	// adb's logcat exits when the device drops. If the device is back before
 	// the next Refresh notices it was gone, Refresh still sees this tail in
 	// the map and would never start another, so a tail that ends for any
@@ -166,6 +193,9 @@ func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []s
 	defer func() {
 		h.cancel()
 		f.mu.Lock()
+		if last != "" {
+			f.lastSeen[serial] = last
+		}
 		if f.tails[serial] == h {
 			delete(f.tails, serial)
 		}
@@ -192,7 +222,22 @@ func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []s
 		found, err := f.client.Processes(scanCtx, serial)
 		return found, err == nil
 	})
+	// A reattach's -T 1 replays the newest line the device holds. When the
+	// device logged nothing while its tail was down, a wifi blip or adb
+	// restarting, that is the line the last tail ended on, which was shown
+	// already; showing it twice reads as the event happening twice, a crash
+	// line most of all. A line that differs is one logged in the gap, and
+	// is new.
+	replay := seen != ""
 	_ = stream.Scan(func(raw string) {
+		if replay {
+			replay = false
+			if raw == seen {
+				last = raw
+				return
+			}
+		}
+		last = raw
 		line := parseLine(serial, raw)
 		procs.stamp(&line)
 		f.emit(line)

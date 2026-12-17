@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
@@ -56,6 +58,10 @@ type devicesMsg struct {
 // linesMsg is every line that was waiting in the fleet's channel, oldest
 // first, taken at once so the log is redrawn once for all of them.
 type linesMsg []fleet.Line
+
+// lineBatchWindow is how long a wait for lines keeps gathering after the
+// first, about one frame: a line is drawn at most this much later.
+const lineBatchWindow = time.Second / 60
 
 // maxLineBatch caps one linesMsg, so a fleet that never stops logging
 // still lets the screen redraw.
@@ -109,6 +115,10 @@ type Model struct {
 	props        map[string]map[string]string
 	propsErr     map[string]error
 	propsReading map[string]bool
+
+	// polls counts the device listings and mDNS sweeps still running; see
+	// pollState.
+	polls *pollState
 
 	logs *logbuf.Buffer
 	// vp clips and scrolls the rendered log. The entry cursor below is still
@@ -200,6 +210,7 @@ func New(ctx context.Context, f *fleet.Fleet, interval time.Duration, installOpt
 		installJobs:  installJobs,
 		store:        store,
 		logs:         logbuf.New(maxBufferedLines),
+		polls:        new(pollState),
 		logSel:       -1,
 		newQRPairing: fleet.NewQRPairing,
 		groupSeen:    make(map[string]bool),
@@ -216,16 +227,47 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) refresh() tea.Cmd {
+	done := m.polls.start(&m.polls.listing)
 	return func() tea.Msg {
+		defer done()
 		devices, err := m.fleet.Refresh(m.ctx)
 		return devicesMsg{devices: devices, err: err}
 	}
 }
 
+// pollState counts the device listings and mDNS sweeps that are still
+// running. The timers that repeat them skip a round while one is: an adb
+// whose server is wedged answers nothing, and each poll interval used to
+// leave one more adb process waiting behind the first, for as long as the
+// session ran. The fleet bounds each one with a timeout, so a skipped round
+// is only ever put off, not lost.
+type pollState struct {
+	listing, sweeping atomic.Int32
+}
+
+// start counts one more running poll on n, and returns what ends it. A nil
+// state, a Model not made by New, counts nothing.
+func (p *pollState) start(n *atomic.Int32) func() {
+	if p == nil {
+		return func() {}
+	}
+	n.Add(1)
+	return func() { n.Add(-1) }
+}
+
+// busy reports whether a poll counted on n is still running.
+func (p *pollState) busy(n *atomic.Int32) bool { return p != nil && n.Load() > 0 }
+
 // waitForLine waits for the next line and takes the ones queued behind it
 // too. A redraw costs the same for one line as for a thousand, and taking
 // them one at a time held a busy fleet to the redraw rate (about 25 lines a
 // second with a full buffer), so the channel filled and lines were dropped.
+//
+// It also takes what arrives within lineBatchWindow of the first line. A
+// steady trickle, a few devices at a few hundred lines a second each, rarely
+// has more than a line or two queued, so taking only those still meant
+// hundreds of redraws a second, each laying out the whole screen: most of a
+// core while nobody touched a key.
 func waitForLine(ch <-chan fleet.Line) tea.Cmd {
 	return func() tea.Msg {
 		line, ok := <-ch
@@ -233,6 +275,8 @@ func waitForLine(ch <-chan fleet.Line) tea.Cmd {
 			return nil
 		}
 		batch := linesMsg{line}
+		window := time.NewTimer(lineBatchWindow)
+		defer window.Stop()
 		for len(batch) < maxLineBatch {
 			select {
 			case line, ok := <-ch:
@@ -240,7 +284,7 @@ func waitForLine(ch <-chan fleet.Line) tea.Cmd {
 					return batch
 				}
 				batch = append(batch, line)
-			default:
+			case <-window.C:
 				return batch
 			}
 		}
@@ -266,6 +310,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.refreshLogView(), nil
 
 	case tickMsg:
+		if m.polls.busy(&m.polls.listing) {
+			return m, tick(m.interval)
+		}
 		return m, tea.Batch(m.refresh(), tick(m.interval))
 
 	case devicesMsg:
@@ -371,6 +418,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the timer this opening of it started.
 		if !m.pairPanel || msg.seq != m.discoverSeq {
 			return m, nil
+		}
+		if m.polls.busy(&m.polls.sweeping) {
+			return m, discoverTick(msg.seq)
 		}
 		return m, tea.Batch(m.discover(), discoverTick(msg.seq))
 
@@ -1135,54 +1185,91 @@ func (m Model) deviceWidth() int {
 	return min(devicePanelWidth, max(m.width-4-minLogWidth, minDevicePanelWidth))
 }
 
-// renderLogRows flattens entries to display rows, expanding open traces, and
-// returns the row index of the selected entry so the viewport can be scrolled
-// to keep it visible.
-func (m Model) renderLogRows(width int) (rows []string, cursorRow int) {
-	entries := m.visibleEntries()
-	selection := m.logSelection(len(entries))
-	cursorRow = -1
-
-	rows = make([]string, 0, len(entries))
-	for i, entry := range entries {
-		selected := m.logFocus && i == selection
-		if selected {
-			cursorRow = len(rows)
-		}
-		rows = append(rows, m.renderEntry(entry, width, selected))
-		if entry.Expanded {
-			for _, frame := range entry.Frames {
-				rows = append(rows, dimStyle.Render("             "+truncate(frame, width-14)))
-			}
-		}
+// entryRows is how many display rows an entry takes: its line, and its
+// frames when the trace is unfolded.
+func entryRows(entry *logbuf.Entry) int {
+	if entry.Expanded {
+		return 1 + len(entry.Frames)
 	}
-	return rows, cursorRow
+	return 1
+}
+
+// renderLogRow renders row k of an entry: its line for row 0, frame k-1 of
+// an unfolded trace otherwise.
+func (m Model) renderLogRow(entry *logbuf.Entry, k, width int, selected bool) string {
+	if k == 0 {
+		return m.renderEntry(entry, width, selected)
+	}
+	return dimStyle.Render("             " + truncate(entry.Frames[k-1], width-14))
 }
 
 // refreshLogView re-renders the log into the viewport. Called whenever the
 // content or the selection changes, keeping View() free of mutation.
+//
+// Only the rows the viewport will show are rendered. The others are laid
+// out, so the viewport still scrolls over every row, but left empty:
+// styling and truncating each of the buffer's thousands of entries on every
+// batch of lines held a busy fleet at a full core, froze the keyboard for
+// seconds at a time, and dropped most of the lines it could not keep up
+// with.
 func (m Model) refreshLogView() Model {
 	if !m.vpReady {
 		return m
 	}
 
-	rows, cursorRow := m.renderLogRows(m.vp.Width)
-	m.vp.SetContent(strings.Join(rows, "\n"))
+	entries := m.visibleEntries()
+	selection := m.logSelection(len(entries))
+	starts := make([]int, len(entries))
+	total, cursorRow := 0, -1
+	for i, entry := range entries {
+		starts[i] = total
+		if m.logFocus && i == selection {
+			cursorRow = total
+		}
+		total += entryRows(entry)
+	}
 
-	if !m.logFocus || m.logSel < 0 {
-		// Following the tail is the default and what you want while watching
-		// live output.
-		m.vp.GotoBottom()
-		return m
-	}
-	// Scroll only as far as needed to bring the cursor into view, so paging
-	// around doesn't jump the window more than it has to.
+	height := m.vp.Height
+	bottom := max(total-height, 0)
+	offset := m.vp.YOffset
 	switch {
-	case cursorRow < m.vp.YOffset:
-		m.vp.SetYOffset(cursorRow)
-	case cursorRow >= m.vp.YOffset+m.vp.Height:
-		m.vp.SetYOffset(cursorRow - m.vp.Height + 1)
+	case !m.logFocus || m.logSel < 0:
+		// Following the tail is the default and what you want while
+		// watching live output.
+		offset = bottom
+	case offset > total-1:
+		offset = bottom
 	}
+	if m.logFocus && m.logSel >= 0 {
+		// Scroll only as far as needed to bring the cursor into view, so
+		// paging around doesn't jump the window more than it has to.
+		switch {
+		case cursorRow < offset:
+			offset = cursorRow
+		case cursorRow >= offset+height:
+			offset = cursorRow - height + 1
+		}
+	}
+	offset = min(max(offset, 0), bottom)
+
+	rows := make([]string, total)
+	width := m.vp.Width
+	// The first entry with a row on screen.
+	first, _ := slices.BinarySearch(starts, offset+1)
+	for i := max(first-1, 0); i < len(entries) && starts[i] < offset+height; i++ {
+		for k := range entryRows(entries[i]) {
+			row := starts[i] + k
+			if row < offset {
+				continue
+			}
+			if row >= offset+height {
+				break
+			}
+			rows[row] = m.renderLogRow(entries[i], k, width, m.logFocus && i == selection)
+		}
+	}
+	m.vp.SetContent(strings.Join(rows, "\n"))
+	m.vp.SetYOffset(offset)
 	return m
 }
 
@@ -1242,11 +1329,11 @@ func (m Model) renderLine(line fleet.Line, width int) string {
 
 	// A tab has no fixed width, so lipgloss counts it as zero columns and a
 	// row holding one would run past the panel edge.
-	text := strings.ReplaceAll(line.Text, "\t", "    ")
+	text := strings.ReplaceAll(clipText(line.Text, width), "\t", "    ")
 	if line.Tag != "" {
 		// The PID is shown, as logcat does, because a pid: filter is no use
 		// if you can't see which number to filter on.
-		tag := line.Tag
+		tag := clipText(line.Tag, width)
 		if line.PID > 0 {
 			tag += fmt.Sprintf("(%d)", line.PID)
 		}
@@ -1446,11 +1533,39 @@ func truncate(s string, width int) string {
 	return ansi.Truncate(s, width, "…")
 }
 
+// clipText cuts unstyled text that may run far past width, a 64 KiB log
+// line, down to a prefix that still fills width cells, so the styling and
+// truncation that follow work on a screenful rather than on the whole line:
+// they measure every byte they are given, and a row of long lines cost tens
+// of milliseconds per redraw. A cell takes at most a few bytes, more only
+// for long grapheme clusters, so a line of nothing but those can come out
+// short of width; the cut lands on a rune boundary.
+func clipText(s string, width int) string {
+	limit := max(width, 1)*clipBytesPerCell + utf8.UTFMax
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
+}
+
+// clipBytesPerCell is how many bytes of text clipText keeps per cell.
+const clipBytesPerCell = 16
+
 // truncateStyled trims a string that already carries ANSI styling, which
 // lipgloss measures correctly but plain slicing would corrupt.
 func truncateStyled(s string, width int) string {
 	if width <= 0 || lipgloss.Width(s) <= width {
 		return s
 	}
-	return lipgloss.NewStyle().MaxWidth(width).Render(s)
+	// Cutting and measuring can disagree by a cell over a lone variation
+	// selector (U+FE0F after a space), so a row cut to width can still
+	// measure wider, and overflow its panel. Cut again until it fits.
+	out := lipgloss.NewStyle().MaxWidth(width).Render(s)
+	for cut := width - 1; cut > 0 && lipgloss.Width(out) > width; cut-- {
+		out = lipgloss.NewStyle().MaxWidth(cut).Render(s)
+	}
+	return out
 }
