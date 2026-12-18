@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.0](https://github.com/KevinTCoughlin/lazyadb/compare/v0.3.1...v0.4.0) (2026-12-18)
+
+
+### Added
+
+* **groups:** device groups and saved selections ([#37](https://github.com/KevinTCoughlin/lazyadb/issues/37)) ([b6ad9cc](https://github.com/KevinTCoughlin/lazyadb/commit/b6ad9cc4cdc9c9337916680d5fdb1ff6674c5902))
+* **mcp:** lazyadb mcp, an MCP server for agents to drive the fleet ([#38](https://github.com/KevinTCoughlin/lazyadb/issues/38)) ([eec9c5d](https://github.com/KevinTCoughlin/lazyadb/commit/eec9c5dcc3c15f33c23c3a2e828242cdc46064ec))
+* **props:** diff getprop across devices ([#35](https://github.com/KevinTCoughlin/lazyadb/issues/35)) [skip ci] ([0eca4de](https://github.com/KevinTCoughlin/lazyadb/commit/0eca4deef3ece57caae5ecbb6ed6d2afd4659031))
+* **shell:** fan out a shell command with per-device reporting ([#36](https://github.com/KevinTCoughlin/lazyadb/issues/36)) ([31abdc7](https://github.com/KevinTCoughlin/lazyadb/commit/31abdc7cfa944f56c286ceddeac98ef2d1cc652c))
+* **ui:** save screenshots of the scoped devices with s ([#45](https://github.com/KevinTCoughlin/lazyadb/issues/45)) ([ef85b39](https://github.com/KevinTCoughlin/lazyadb/commit/ef85b39af6ef6dd6fa3c3084645f455c725ba838))
+* **ui:** scope the log and installs to a device group ([#44](https://github.com/KevinTCoughlin/lazyadb/issues/44)) ([d25635c](https://github.com/KevinTCoughlin/lazyadb/commit/d25635c9b9f08a93d584d13fc932e0d252e9a2dc))
+
+
+### Fixed
+
+* concurrent group saves, signal cleanup, and dash-led shell commands ([#39](https://github.com/KevinTCoughlin/lazyadb/issues/39)) ([5f5c7c8](https://github.com/KevinTCoughlin/lazyadb/commit/5f5c7c83064d36ce59612e45ff8bf7432179031b))
+* keep a long session flat: render only the screen, reap hung adb, drop replayed lines ([#49](https://github.com/KevinTCoughlin/lazyadb/issues/49)) ([814018c](https://github.com/KevinTCoughlin/lazyadb/commit/814018c03a542e5a82732f4edcf85b5bddaeab12))
+* keep concurrent known-device writes; test the adb wrappers and group selection ([#40](https://github.com/KevinTCoughlin/lazyadb/issues/40)) [skip ci] ([01253dd](https://github.com/KevinTCoughlin/lazyadb/commit/01253ddc2d6eca8955d036b8cfd7dac88780e4bc))
+* parse Pixel tags holding ": ", fit the screen to narrow terminals ([#48](https://github.com/KevinTCoughlin/lazyadb/issues/48)) ([264375b](https://github.com/KevinTCoughlin/lazyadb/commit/264375bcc68900e622e030609b27c421e41be297))
+* read adb's answers to connect and pair, find a screenshot behind a warning, keep traces whole per process ([#51](https://github.com/KevinTCoughlin/lazyadb/issues/51)) ([6a1d358](https://github.com/KevinTCoughlin/lazyadb/commit/6a1d358e88221e2763a3735f696ad05a8acee421))
+* **ui:** fit many devices on a short screen, batch log bursts, expand a bare ~ ([#46](https://github.com/KevinTCoughlin/lazyadb/issues/46)) ([eec3b48](https://github.com/KevinTCoughlin/lazyadb/commit/eec3b484cae56a4a05ffad1ef7dfb95419f40054))
+* **ui:** fit the screen to the terminal, stop stale discovery timers, clean saved device text ([#41](https://github.com/KevinTCoughlin/lazyadb/issues/41)) [skip ci] ([3704c20](https://github.com/KevinTCoughlin/lazyadb/commit/3704c20875a756e95e6b901332a0217779b464f7))
+* **ui:** keep the device list when an adb devices refresh fails ([#30](https://github.com/KevinTCoughlin/lazyadb/issues/30)) [skip ci] ([2d68d13](https://github.com/KevinTCoughlin/lazyadb/commit/2d68d13f492417945bac15d5d44732458f72781e))
+* **ui:** keep the log cursor on its line through filters, report failed reattaches ([#43](https://github.com/KevinTCoughlin/lazyadb/issues/43)) [skip ci] ([ac09b68](https://github.com/KevinTCoughlin/lazyadb/commit/ac09b68bd872628921e491c16286225518ad1c0b))
+* **ui:** redraw a scoped log when the selection moves, stop -poll 0 spinning ([#42](https://github.com/KevinTCoughlin/lazyadb/issues/42)) [skip ci] ([9455ebf](https://github.com/KevinTCoughlin/lazyadb/commit/9455ebf8f4c6bb00fc1913c851e09bbdb07783d3))
+* **ui:** refuse to start an install while one is running ([#31](https://github.com/KevinTCoughlin/lazyadb/issues/31)) [skip ci] ([f7c141d](https://github.com/KevinTCoughlin/lazyadb/commit/f7c141d539146be5d42dca1d4a90d3c7191fa957))
+* **ui:** truncate by terminal cells, not runes ([#32](https://github.com/KevinTCoughlin/lazyadb/issues/32)) ([ab10aae](https://github.com/KevinTCoughlin/lazyadb/commit/ab10aae03b3be0d69e08c8027be4a5a87f9101ce))
+
 ## [0.3.1](https://github.com/KevinTCoughlin/lazyadb/compare/v0.3.0...v0.3.1) (2026-12-12)
 
 
