@@ -136,11 +136,33 @@ lazyadb needs `adb` (Android platform-tools) on your `PATH`.
 [GitHub Releases](https://github.com/KevinTCoughlin/lazyadb/releases) carry
 archives for Linux, macOS, and Windows, each on amd64 and arm64, starting
 with v0.1.0. Download the archive for your machine and `checksums.txt` from
-the same release, then check the archive before unpacking it:
+the same release. Run the check in the download directory and substitute
+the exact name of your archive. Only unpack it if the check prints
+`OK` for that file.
+
+Linux:
 
 ```bash
-sha256sum --ignore-missing -c checksums.txt   # Linux
-shasum -a 256 -c checksums.txt                # macOS
+archive=lazyadb_0.4.0_linux_amd64.tar.gz
+awk -v file="$archive" '$2 == file' checksums.txt | sha256sum -c -
+```
+
+macOS (Apple Silicon):
+
+```bash
+archive=lazyadb_0.4.0_darwin_arm64.tar.gz
+awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c -
+```
+
+Windows (PowerShell):
+
+```powershell
+$archive = 'lazyadb_0.4.0_windows_arm64.zip'
+$hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256 -ErrorAction Stop).Hash
+if ((Get-Content -LiteralPath checksums.txt) -notcontains "$hash  $archive") {
+    throw "Missing or mismatched checksum for $archive"
+}
+"$archive OK"
 ```
 
 Windows archives are `.zip`; the others are `.tar.gz`. Put the `lazyadb`
