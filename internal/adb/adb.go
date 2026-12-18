@@ -288,6 +288,15 @@ func (s *Stream) Scan(fn func(string)) error {
 		fn(cleanLine(capLine(scanner.Bytes())))
 	}
 	err := scanner.Err()
+	if err != nil && !errors.Is(err, os.ErrClosed) {
+		// The scanner gave up with adb still running: a line past its
+		// 1 MiB limit, or a failed read. Nothing reads the pipe any more,
+		// so adb would block on it and Wait would never return, and the
+		// device's log would stand still for the rest of the session with
+		// its tail still counted as running. Stop adb; the caller sees
+		// the stream end and can start another.
+		_ = s.Close()
+	}
 	waitErr := s.cmd.Wait()
 	s.done()
 	// Close shuts the pipe under a blocked read, which surfaces here as

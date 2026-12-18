@@ -277,6 +277,10 @@ func TestPair(t *testing.T) {
 		// The reason on stdout was dropped when adb also exited non-zero,
 		// leaving only "exit status 1".
 		{"exit 1 with reason on stdout", `echo "Failed: Wrong password or connection was dropped."; exit 1`, "Wrong password"},
+		// adb's own text for a pairing the server did not confirm: it holds
+		// the words that mark a success.
+		{"failed after the handshake, exit 0", `echo "Failed: Successfully paired but server returned unknown response=7"`, "unknown response"},
+		{"daemon start-up lines first", `echo "* daemon started successfully"; echo "Successfully paired to 10.0.0.5:41000 [guid=adb-ABC-xyz]"`, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -307,6 +311,13 @@ func TestConnect(t *testing.T) {
 		{"cannot connect, exit 0", `echo "cannot connect to 10.0.0.5:37000: No route to host"`, "No route to host"},
 		{"exit 1 with reason on stderr", `echo "error: unknown host service" >&2; exit 1`, "unknown host service"},
 		{"failed, exit 1", `echo "failed to connect to '10.0.0.5:37000': No route to host"; exit 1`, "No route to host"},
+		// A device that has not accepted this computer's key: adb reaches
+		// it, exits 0, and the device is listed as unauthorized.
+		{"failed to authenticate, exit 0", `echo "failed to authenticate to 10.0.0.5:37000"`, "failed to authenticate"},
+		{"empty address, exit 0", `echo "empty address"`, "empty address"},
+		{"bad port, exit 0", `echo "bad port number '99999' in '10.0.0.5:99999'"`, "bad port number"},
+		{"silent exit 0", `exit 0`, "printed nothing"},
+		{"daemon start-up lines first", `echo "* daemon started successfully"; echo "connected to 10.0.0.5:37000"`, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -379,5 +390,40 @@ func TestLogcatCapsLongLines(t *testing.T) {
 	}
 	if !utf8.ValidString(cut) {
 		t.Error("the cut split a rune")
+	}
+}
+
+// A line the scanner cannot hold ends the stream rather than wedging it:
+// adb is still running and has more to write, and with nothing reading its
+// pipe Scan used to wait on it for good.
+func TestLogcatEndsOnALineTooLongToScan(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "log"), []byte("I/x( 1): before\n"+strings.Repeat("x", 2<<20)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin, _ := scriptADB(t, "cat '"+filepath.Join(dir, "log")+"'\nexec sleep 30")
+	c := New(bin)
+	stream, err := c.Logcat(context.Background(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Close() }()
+
+	done := make(chan error, 1)
+	var got []string
+	go func() { done <- stream.Scan(func(line string) { got = append(got, line) }) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Scan reported a clean end for a line it could not read")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Scan is still waiting on adb after a line too long to read")
+	}
+	if len(got) != 1 || got[0] != "I/x( 1): before" {
+		t.Errorf("lines before the long one = %q", got)
+	}
+	if !c.Settle(5 * time.Second) {
+		t.Error("adb was left running")
 	}
 }

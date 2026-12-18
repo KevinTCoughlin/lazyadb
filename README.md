@@ -29,8 +29,9 @@ Early. What works today:
   at the newest line, so a reconnect doesn't flood the view with its backlog.
 - **Stack traces survive merging** — a Java trace is many consecutive lines,
   and interleaving two devices' output shreds both of them. Frames are folded
-  back onto the line that threw, per device, so a trace stays one collapsible
-  entry no matter what else was arriving at the time. `enter` expands it.
+  back onto the line that threw, per process on each device, so a trace stays
+  one collapsible entry no matter what else was arriving at the time, from
+  another device or from another app on the same one. `enter` expands it.
 - **Scrollback** — `tab` moves the keyboard into the log: `j`/`k` to move,
   `^u`/`^d` to page, `g`/`G` for top and bottom. Reaching the bottom resumes
   following the tail, so you never get stranded in the past. With `-mouse`,

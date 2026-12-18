@@ -228,21 +228,41 @@ func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []s
 	// already; showing it twice reads as the event happening twice, a crash
 	// line most of all. A line that differs is one logged in the gap, and
 	// is new.
+	//
+	// The replayed line is not the first thing logcat prints, though: its
+	// own "--------- beginning of main" comes ahead of the first line from
+	// each buffer. Taken for the replayed line, the divider used up the
+	// one comparison and the line behind it was shown again after all. A
+	// reattach passes over the dividers until the first line of the log,
+	// and no divider is ever the line a tail is remembered to have ended on.
 	replay := seen != ""
 	_ = stream.Scan(func(raw string) {
+		divider := isDivider(raw)
 		if replay {
+			if divider {
+				return
+			}
 			replay = false
 			if raw == seen {
 				last = raw
 				return
 			}
 		}
-		last = raw
+		if !divider {
+			last = raw
+		}
 		line := parseLine(serial, raw)
 		procs.stamp(&line)
 		f.emit(line)
 	})
 }
+
+// isDivider reports whether raw is one of logcat's own lines between
+// buffers, "--------- beginning of main" or "--------- switch to system",
+// rather than a line a process logged. Every logged line starts with its
+// level and tag, in the brief format and after the time in the time format,
+// so nothing logged can pass for one.
+func isDivider(raw string) bool { return strings.HasPrefix(raw, "--------- ") }
 
 func (f *Fleet) emit(line Line) {
 	select {

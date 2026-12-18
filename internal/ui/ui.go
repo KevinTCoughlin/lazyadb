@@ -275,6 +275,22 @@ func waitForLine(ch <-chan fleet.Line) tea.Cmd {
 			return nil
 		}
 		batch := linesMsg{line}
+		// What is queued already is taken whatever the clock says. Raced
+		// against the window, a wait that was slow to be scheduled (a
+		// loaded machine, the very time a backlog builds) could find the
+		// window over part-way through the queue, and left the rest for
+		// another redraw.
+		for queued := true; queued && len(batch) < maxLineBatch; {
+			select {
+			case line, ok := <-ch:
+				if !ok {
+					return batch
+				}
+				batch = append(batch, line)
+			default:
+				queued = false
+			}
+		}
 		window := time.NewTimer(lineBatchWindow)
 		defer window.Stop()
 		for len(batch) < maxLineBatch {

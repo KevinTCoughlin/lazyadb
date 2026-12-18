@@ -292,3 +292,56 @@ func TestReattachDropsTheReplayedLine(t *testing.T) {
 		t.Errorf("after a reattach with news read %q", got)
 	}
 }
+
+// A real logcat prints "--------- beginning of main" ahead of the first line
+// from each buffer, so on a reattach the replayed line is the second line
+// read, not the first. It is still recognised and dropped, the divider with
+// it, and a divider between buffers is never taken for where a tail ended.
+func TestReattachDropsTheReplayedLineBehindLogcatsDivider(t *testing.T) {
+	bin, devices, log := replayADB(t)
+	f := New(adb.New(bin), 64)
+	defer f.Close()
+	ctx := context.Background()
+
+	writeFile(t, log, "--------- beginning of main\nE/App( 1): crash\n")
+	writeFile(t, devices, "a\tdevice\n")
+	if _, err := f.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextTexts(t, f, 2); got[0] != "--------- beginning of main" || got[1] != "crash" {
+		t.Fatalf("first attach read %q", got)
+	}
+
+	cycle := func(last, logged string) {
+		t.Helper()
+		writeFile(t, devices, "")
+		if _, err := f.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitForLastSeen(t, f, "a", last)
+		writeFile(t, log, logged)
+		writeFile(t, devices, "a\tdevice\n")
+		if _, err := f.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Quiet while away: logcat -T 1 prints its divider, then the crash
+	// line again. Neither is shown.
+	cycle("E/App( 1): crash", "--------- beginning of main\nE/App( 1): crash\n")
+	noMoreLines(t, f)
+
+	// The same, and then the device logs to another buffer: the tail ends
+	// on that line, not on the divider ahead of it.
+	cycle("E/App( 1): crash", "--------- beginning of main\nE/App( 1): crash\n--------- beginning of system\nI/Sys( 2): up\n--------- switch to main\n")
+	if got := nextTexts(t, f, 3); got[0] != "--------- beginning of system" || got[1] != "up" || got[2] != "--------- switch to main" {
+		t.Errorf("after a reattach read %q", got)
+	}
+	noMoreLines(t, f)
+
+	// Logged while away: the line behind the divider is new, and kept.
+	cycle("I/Sys( 2): up", "--------- beginning of crash\nE/App( 1): crashed again\n")
+	if got := nextTexts(t, f, 1); got[0] != "crashed again" {
+		t.Errorf("after a reattach with news read %q", got)
+	}
+}
