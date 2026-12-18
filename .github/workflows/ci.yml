@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.5'
+          go-version: '1.28rc1'
           cache: true
       - name: Format
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -28,4 +28,11 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.16.0
+          # v2.16.0 is the latest release, built with Go 1.27. Its
+          # golang.org/x/tools v0.53.0 cannot read Go 1.28 export data, so
+          # typechecking fails on this toolchain. This commit is current
+          # main, which depends on x/tools v0.54.0 and delegates export data
+          # to the Go 1.28 standard library. goinstall builds that commit
+          # with the toolchain selected above. There is no release to pin yet.
+          version: a6dc024d78db02da42e6ded2fe2ec910e88322c4
+          install-mode: goinstall
