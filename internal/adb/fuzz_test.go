@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The parsers in this package read text an attached device or the adb
@@ -65,6 +66,8 @@ func FuzzParseMDNSServices(f *testing.F) {
 		"List of discovered mdns services\nadb-39121FDJG004TC-vWgJpq\t_adb-tls-connect._tcp\t192.168.1.20:37155\n",
 		"adb-X-y _adb-tls-pairing._tcp 10.0.0.2:41234\nbroken line\nname type noport\n",
 		"a b [fe80::1]:5555\n",
+		"adb-X-y\t_adb-tls-connect._tcp.\t10.0.0.2:41234\n",
+		"0 . :",
 	} {
 		f.Add(seed)
 	}
@@ -411,6 +414,111 @@ func FuzzParsePNG(f *testing.F) {
 			if _, err := ParsePNG(good[:len(good)-n]); err == nil {
 				t.Fatalf("accepted %d×%d cut %d bytes short", w, h, n)
 			}
+		}
+	})
+}
+
+// FuzzPairConnectOutput checks how adb's answer to pair and connect is read.
+// Both exit 0 whatever happened, so the text decides, and it is partly the
+// device's: a failure must never read as a success. Whatever else adb
+// prints, a "Failed:" line means not paired, and only one of the two lines
+// adb prints for an attached device means connected.
+func FuzzPairConnectOutput(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"Successfully paired to 192.168.1.40:37113 [guid=adb-39121FDJG004TC-vWgJpq]",
+		"Failed: Wrong password or connection was dropped.",
+		"Failed: Successfully paired but server returned unknown response=7",
+		"Failed: Unable to start pairing client.",
+		"connected to 192.168.1.40:42137",
+		"already connected to 192.168.1.40:42137",
+		"failed to connect to '192.168.1.40:42137': Connection refused",
+		"failed to connect to 192.168.1.40:42137",
+		"failed to authenticate to 192.168.1.40:5555",
+		"cannot connect to 192.168.1.40:5555: No route to host",
+		"empty address",
+		"bad port number '99999' in '192.168.1.40:99999'",
+		"* daemon not running; starting now at tcp:5037\n* daemon started successfully\nconnected to 192.168.1.40:42137",
+		"not connected to anything\r\n\tconnected to",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, out string) {
+		out = strings.TrimSpace(cleanOutput(out))
+		lines := strings.Split(out, "\n")
+		starts := func(prefix string) bool {
+			for _, line := range lines {
+				if strings.HasPrefix(strings.TrimSpace(line), prefix) {
+					return true
+				}
+			}
+			return false
+		}
+
+		if got, want := paired(out), starts("Successfully paired") && !starts("Failed:"); got != want {
+			t.Fatalf("paired(%q) = %v, want %v", out, got, want)
+		}
+		if paired(out + "\nFailed: x") {
+			t.Fatalf("paired with a Failed: line after %q", out)
+		}
+		if got, want := connected(out), starts("connected to ") || starts("already connected to "); got != want {
+			t.Fatalf("connected(%q) = %v, want %v", out, got, want)
+		}
+		for _, bad := range []string{"failed to connect to ", "failed to authenticate to ", "cannot connect to ", "unable to connect to "} {
+			if only := bad + strings.ReplaceAll(out, "\n", " "); connected(only) {
+				t.Fatalf("connected(%q)", only)
+			}
+		}
+
+		// The reason shown is one line of what adb printed, and when
+		// anything was printed it is not blank.
+		reason := failedLine(out)
+		if strings.Contains(reason, "\n") {
+			t.Fatalf("reason %q spans lines", reason)
+		}
+		if out != "" && (reason == "" || !strings.Contains(out, reason)) {
+			t.Fatalf("reason %q for %q", reason, out)
+		}
+	})
+}
+
+// FuzzSkipLeadingText checks what Screencap drops from the front of a
+// capture. It only ever drops a short run of text that the PNG signature
+// follows, so what is saved is still exactly what the device sent as the
+// image; and an image behind any text of that kind is found.
+func FuzzSkipLeadingText(f *testing.F) {
+	good := testPNG(f, 3, 2)
+	f.Add([]byte(nil), "")
+	f.Add(good, "")
+	f.Add(good, "[Warning] Multiple displays were found, but no display id was specified!\nSee \"dumpsys SurfaceFlinger --display-id\" for valid display IDs.\n")
+	f.Add([]byte("/system/bin/sh: screencap: not found\n"), "WARNING: linker: libfoo.so has text relocations\r\n")
+	f.Add(append([]byte("\x00"), good...), "x")
+	f.Add(pngSignature, "\x89PNG")
+	f.Fuzz(func(t *testing.T, data []byte, lead string) {
+		rest := skipLeadingText(data)
+		dropped := len(data) - len(rest)
+		if dropped < 0 || !bytes.Equal(data[dropped:], rest) {
+			t.Fatalf("result is not the end of the input")
+		}
+		if dropped > 0 {
+			if !bytes.HasPrefix(rest, pngSignature) {
+				t.Fatalf("dropped %d bytes ahead of something that is not a PNG", dropped)
+			}
+			if head := data[:dropped]; dropped > maxLeadingText || !utf8.Valid(head) || bytes.IndexByte(head, 0) >= 0 {
+				t.Fatalf("dropped %d bytes that are not a little text: %q", dropped, head)
+			}
+		}
+		if bytes.HasPrefix(data, pngSignature) && dropped != 0 {
+			t.Fatalf("dropped %d bytes of an image", dropped)
+		}
+
+		// Text of the kind a device prints, then a real image.
+		lead = cleanOutput(lead)
+		if len(lead) > maxLeadingText || strings.Contains(lead, string(pngSignature)) {
+			return
+		}
+		if got := skipLeadingText(append([]byte(lead), good...)); !bytes.Equal(got, good) {
+			t.Fatalf("image not found behind %q", lead)
 		}
 	})
 }

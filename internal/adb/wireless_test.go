@@ -45,6 +45,24 @@ garbage line with too few
 	}
 }
 
+// Some adb releases end the service type with the dot of a full DNS name.
+// Compared as it was, such a service was neither pairable nor connectable,
+// and the pairing panel listed nothing.
+func TestParseMDNSServicesTypeWithTrailingDot(t *testing.T) {
+	services := parseMDNSServices("List of discovered mdns services\n" +
+		"adb-39121FDJG004TC-vWgJpq\t_adb-tls-pairing._tcp.\t192.168.1.40:37113\n" +
+		"adb-39121FDJG004TC-vWgJpq\t_adb-tls-connect._tcp.\t192.168.1.40:42137\n")
+	if len(services) != 2 {
+		t.Fatalf("got %d services, want 2: %+v", len(services), services)
+	}
+	if !services[0].Pairable() {
+		t.Errorf("pairing service not pairable: %+v", services[0])
+	}
+	if !services[1].Connectable() {
+		t.Errorf("connect service not connectable: %+v", services[1])
+	}
+}
+
 func TestParseMDNSServicesEmpty(t *testing.T) {
 	if got := parseMDNSServices("List of discovered mdns services\n"); len(got) != 0 {
 		t.Errorf("got %+v, want none", got)

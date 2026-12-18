@@ -43,21 +43,37 @@ const maxFrames = 1024
 type Buffer struct {
 	entries []*Entry
 	max     int
-	// last is the most recent entry per device, so a continuation can find
-	// the line it belongs to even when other devices logged in between.
-	last map[string]*Entry
+	// last is the most recent entry per process, so a continuation can find
+	// the line it belongs to even when other devices, or other processes on
+	// its own device, logged in between.
+	last map[source]*Entry
 	// muted devices have their lines dropped on arrival. Dropped, not held
 	// back: muting means "I don't care about this right now", and revealing a
 	// backlog on unmute would flood the view and need its own eviction rules.
 	muted map[string]bool
 }
 
+// source is what a trace belongs to: one process on one device. A trace's
+// lines all come from the process that threw, so that is where a frame
+// looks for its line. Keyed by device alone, a line from any other process
+// on the device ended the trace above it and its remaining frames became
+// loose entries, and two processes logging traces under one tag (every
+// app's printStackTrace goes to System.err) had their frames folded into
+// each other's, where a pid: or pkg: filter then showed them as the wrong
+// app's. Lines that carry no PID share source{serial, 0}.
+type source struct {
+	serial string
+	pid    int
+}
+
+func sourceOf(line fleet.Line) source { return source{line.Serial, line.PID} }
+
 // New returns a Buffer holding at most max entries.
 func New(max int) *Buffer {
 	if max <= 0 {
 		max = 1000
 	}
-	return &Buffer{max: max, last: make(map[string]*Entry), muted: make(map[string]bool)}
+	return &Buffer{max: max, last: make(map[source]*Entry), muted: make(map[string]bool)}
 }
 
 // SetMuted mutes or unmutes one device. The device's tail keeps running; the
@@ -71,7 +87,11 @@ func (b *Buffer) SetMuted(serial string, muted bool) {
 	// Whatever the device logs after unmuting must not be folded onto an
 	// entry from before the mute: the frames in between were dropped, so
 	// they would join two unrelated records.
-	delete(b.last, serial)
+	for src := range b.last {
+		if src.serial == serial {
+			delete(b.last, src)
+		}
+	}
 }
 
 // Muted reports whether a device's lines are being dropped.
@@ -84,7 +104,7 @@ func (b *Buffer) Len() int { return len(b.entries) }
 // survive it.
 func (b *Buffer) Clear() {
 	b.entries = nil
-	b.last = make(map[string]*Entry)
+	b.last = make(map[source]*Entry)
 }
 
 // Append adds a line, folding it into the preceding entry when it is a
@@ -93,14 +113,15 @@ func (b *Buffer) Append(line fleet.Line) {
 	if b.muted[line.Serial] {
 		return
 	}
-	if prev, ok := b.last[line.Serial]; ok && len(prev.Frames) < maxFrames && isContinuation(prev, line) {
+	src := sourceOf(line)
+	if prev, ok := b.last[src]; ok && len(prev.Frames) < maxFrames && isContinuation(prev, line) {
 		prev.Frames = append(prev.Frames, strings.TrimSpace(line.Text))
 		return
 	}
 
 	entry := &Entry{Line: line}
 	b.entries = append(b.entries, entry)
-	b.last[line.Serial] = entry
+	b.last[src] = entry
 
 	if len(b.entries) > b.max {
 		dropped := b.entries[:len(b.entries)-b.max]
@@ -108,8 +129,8 @@ func (b *Buffer) Append(line fleet.Line) {
 		// Evicted entries must not stay reachable as continuation targets,
 		// or a late frame would attach to an entry no longer in the buffer.
 		for _, old := range dropped {
-			if b.last[old.Line.Serial] == old {
-				delete(b.last, old.Line.Serial)
+			if src := sourceOf(old.Line); b.last[src] == old {
+				delete(b.last, src)
 			}
 		}
 	}

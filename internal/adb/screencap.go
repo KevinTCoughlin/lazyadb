@@ -50,6 +50,7 @@ func (c *Client) Screencap(ctx context.Context, serial string) ([]byte, PNGInfo,
 		}
 		return nil, PNGInfo{}, fmt.Errorf("%s: %w", prefix, err)
 	}
+	data = skipLeadingText(data)
 	info, perr := ParsePNG(data)
 	if perr != nil {
 		if msg := textReason(data); msg != "" {
@@ -58,6 +59,34 @@ func (c *Client) Screencap(ctx context.Context, serial string) ([]byte, PNGInfo,
 		return nil, PNGInfo{}, fmt.Errorf("%s: %w", prefix, perr)
 	}
 	return data, info, nil
+}
+
+// maxLeadingText is how much text skipLeadingText looks through for the
+// start of the image.
+const maxLeadingText = 4 << 10
+
+// skipLeadingText drops what screencap printed ahead of the image. exec-out
+// has one stream, so anything screencap writes to stderr lands in front of
+// the PNG. On a device with more than one display (a foldable, or a phone
+// driving a monitor or a virtual display) Android 14 and later print
+// "[Warning] Multiple displays were found, but no display id was
+// specified! ..." there and then send the screenshot, and every capture
+// from such a device failed as "not a PNG".
+//
+// Only text is dropped (no NUL, valid UTF-8, a few lines at most), and what
+// follows it must still be one whole PNG to be saved.
+func skipLeadingText(out []byte) []byte {
+	if bytes.HasPrefix(out, pngSignature) {
+		return out
+	}
+	at := bytes.Index(out[:min(len(out), maxLeadingText+len(pngSignature))], pngSignature)
+	if at <= 0 {
+		return out
+	}
+	if lead := out[:at]; bytes.IndexByte(lead, 0) >= 0 || !utf8.Valid(lead) {
+		return out
+	}
+	return out[at:]
 }
 
 // textReason is out as one cleaned line when it reads as text, such as

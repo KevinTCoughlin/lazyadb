@@ -2,6 +2,7 @@ package logbuf
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
@@ -498,5 +499,75 @@ func TestMuteSurvivesClear(t *testing.T) {
 	b.Append(line("A", 'I', "T", "x"))
 	if b.Len() != 0 {
 		t.Error("Clear() unmuted the device")
+	}
+}
+
+func traceLine(serial string, pid int, level byte, tag, text string) fleet.Line {
+	return fleet.Line{Serial: serial, PID: pid, Level: level, Tag: tag, Text: text}
+}
+
+// A crash's lines reach logcat in a burst, but on a busy device another
+// process's lines land among them. The trace still folds onto the line that
+// threw: its frames are told apart by the process that logged them.
+func TestTraceSurvivesAnotherProcessLoggingOnTheSameDevice(t *testing.T) {
+	b := New(100)
+	b.Append(traceLine("a", 100, 'E', "AndroidRuntime", "java.lang.IllegalStateException: boom"))
+	b.Append(traceLine("a", 100, 'E', "AndroidRuntime", "\tat com.example.A.one(A.java:1)"))
+	b.Append(traceLine("a", 200, 'I', "ActivityManager", "Process com.example (pid 100) has died"))
+	b.Append(traceLine("a", 100, 'E', "AndroidRuntime", "\tat com.example.A.two(A.java:2)"))
+	b.Append(traceLine("a", 100, 'E', "AndroidRuntime", "Caused by: java.io.IOException: disk"))
+
+	entries := b.View(Filter{})
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want the trace and the line among it: %+v", len(entries), entries)
+	}
+	if got := len(entries[0].Frames); got != 3 {
+		t.Errorf("trace holds %d frames, want 3: %q", got, entries[0].Frames)
+	}
+	if entries[1].IsTrace() {
+		t.Errorf("the other process's line took frames: %q", entries[1].Frames)
+	}
+}
+
+// Every app's printStackTrace goes to the System.err tag, so the tag does
+// not tell two apps' traces apart. Each keeps its own frames, and a pid:
+// filter shows one app's trace whole and none of the other's.
+func TestTracesOfTwoProcessesUnderOneTagStayApart(t *testing.T) {
+	b := New(100)
+	b.Append(traceLine("a", 100, 'W', "System.err", "java.io.IOException: first app"))
+	b.Append(traceLine("a", 200, 'W', "System.err", "java.net.SocketException: second app"))
+	b.Append(traceLine("a", 100, 'W', "System.err", "\tat com.first.Main.run(Main.java:10)"))
+	b.Append(traceLine("a", 200, 'W', "System.err", "\tat com.second.Net.read(Net.java:20)"))
+	b.Append(traceLine("a", 100, 'W', "System.err", "\tat com.first.Main.main(Main.java:5)"))
+
+	entries := b.View(Filter{})
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want 2: %+v", len(entries), entries)
+	}
+	first, second := entries[0], entries[1]
+	if len(first.Frames) != 2 || !strings.Contains(first.Frames[0], "com.first") || !strings.Contains(first.Frames[1], "com.first") {
+		t.Errorf("first app's frames = %q", first.Frames)
+	}
+	if len(second.Frames) != 1 || !strings.Contains(second.Frames[0], "com.second") {
+		t.Errorf("second app's frames = %q", second.Frames)
+	}
+	if got := b.View(Filter{PIDs: []int{200}, Text: "com.first"}); len(got) != 0 {
+		t.Errorf("pid:200 shows the first app's frames: %+v", got)
+	}
+}
+
+// Muting a device forgets where each of its processes' traces were.
+func TestUnmuteDoesNotFoldOntoAnyProcessPreMuteTrace(t *testing.T) {
+	b := New(100)
+	b.Append(traceLine("a", 100, 'E', "T", "boom"))
+	b.Append(traceLine("a", 200, 'E', "T", "bang"))
+	b.SetMuted("a", true)
+	b.SetMuted("a", false)
+	b.Append(traceLine("a", 100, 'E', "T", "\tat late.One"))
+	b.Append(traceLine("a", 200, 'E', "T", "\tat late.Two"))
+	for _, e := range b.View(Filter{}) {
+		if e.IsTrace() {
+			t.Errorf("%q took a frame logged after the mute: %q", e.Line.Text, e.Frames)
+		}
 	}
 }

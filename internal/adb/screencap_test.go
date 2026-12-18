@@ -190,3 +190,44 @@ func TestCappedBuffer(t *testing.T) {
 		t.Errorf("kept %q, over = %v", b.String(), b.over)
 	}
 }
+
+// multiDisplayWarning is what screencap prints on stderr, Android 14 and
+// later, when the device has more than one display.
+const multiDisplayWarning = "[Warning] Multiple displays were found, but no display id was specified! " +
+	"Defaulting to the first display found, however this default is not guaranteed " +
+	"to be consistent across captures. A display id should be specified.\n" +
+	"A display ID can be specified with the [-d display-id] option.\n" +
+	"See \"dumpsys SurfaceFlinger --display-id\" for valid display IDs.\n"
+
+// exec-out has one stream, so the warning arrives ahead of the image. The
+// capture is the PNG that follows it, not a failure.
+func TestScreencapSkipsWarningBeforeImage(t *testing.T) {
+	t.Parallel()
+	good := testPNG(t, 4, 4)
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	ctx := context.Background()
+
+	bin, _ := scriptADB(t, "cat '"+write("warned", append([]byte(multiDisplayWarning), good...))+"'")
+	data, info, err := New(bin).Screencap(ctx, "R3CN")
+	if err != nil || !bytes.Equal(data, good) || info != (PNGInfo{4, 4}) {
+		t.Fatalf("Screencap = %d bytes, %+v, %v; want the %d-byte image", len(data), info, err, len(good))
+	}
+
+	// What follows the text must still be a whole image.
+	bin, _ = scriptADB(t, "cat '"+write("cut", append([]byte(multiDisplayWarning), good[:len(good)/2]...))+"'")
+	if _, _, err := New(bin).Screencap(ctx, "R3CN"); err == nil || !strings.Contains(err.Error(), "cut short") {
+		t.Errorf("warning and half an image: err = %v", err)
+	}
+	// Bytes that are not text are not skipped over to find one.
+	bin, _ = scriptADB(t, "cat '"+write("binary", append([]byte("\x00\x01\xff"), good...))+"'")
+	if _, _, err := New(bin).Screencap(ctx, "R3CN"); err == nil || !strings.Contains(err.Error(), "not a PNG") {
+		t.Errorf("binary before the image: err = %v", err)
+	}
+}

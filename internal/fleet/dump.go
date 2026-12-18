@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
@@ -51,8 +50,7 @@ func (f *Fleet) Dump(ctx context.Context, devices []adb.Device, lines int, timeo
 			return found, err == nil
 		})
 		for _, text := range raw {
-			if strings.HasPrefix(text, "--------- ") {
-				// "--------- beginning of main": logcat's own marker.
+			if isDivider(text) {
 				continue
 			}
 			line := parseStampedLine(serial, text)

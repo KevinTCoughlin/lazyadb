@@ -89,7 +89,12 @@ func parseMDNSServices(out string) []MDNSService {
 		if len(fields) < 3 {
 			continue
 		}
+		// Some adb releases print the type as a full DNS name, with the dot
+		// that ends one: "_adb-tls-connect._tcp.".
 		svc := MDNSService{Name: fields[0], Type: fields[1], Addr: fields[2]}
+		if kind := strings.TrimSuffix(svc.Type, "."); kind != "" {
+			svc.Type = kind
+		}
 		if svc.Addr == "" || !strings.Contains(svc.Addr, ":") {
 			continue
 		}
@@ -112,13 +117,43 @@ func (c *Client) Pair(ctx context.Context, addr, code string) (string, error) {
 	}
 	// adb pair exits 0 even when the code is wrong, so the output is the only
 	// signal that actually distinguishes success from failure.
-	if !strings.Contains(output, "Successfully paired") {
+	if !paired(output) {
 		if output == "" {
 			output = "pairing failed"
 		}
-		return output, fmt.Errorf("%s", lastLine(output))
+		return output, fmt.Errorf("%s", failedLine(output))
 	}
 	return output, nil
+}
+
+// paired reports whether adb pair's output says the device was paired: a
+// line that starts "Successfully paired", and none that starts "Failed:".
+// Looking for the words anywhere took adb's own "Failed: Successfully paired
+// but server returned unknown response=..." for a success.
+func paired(output string) bool {
+	ok := false
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "Failed:") {
+			return false
+		}
+		if strings.HasPrefix(line, "Successfully paired") {
+			ok = true
+		}
+	}
+	return ok
+}
+
+// failedLine is the line of output that gives adb's reason: the first that
+// starts "Failed:" or "failed to", or else the last line.
+func failedLine(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "Failed:") || strings.HasPrefix(line, "failed to") {
+			return line
+		}
+	}
+	return lastLine(output)
 }
 
 // Connect attaches to a paired device at host:port.
@@ -131,12 +166,32 @@ func (c *Client) Connect(ctx context.Context, addr string) (string, error) {
 		}
 		return output, err
 	}
-	// Same story as pair: `adb connect` reports "failed to connect" on stdout
-	// with a zero exit status.
-	if strings.Contains(output, "failed to connect") || strings.Contains(output, "cannot connect") {
-		return output, fmt.Errorf("%s", lastLine(output))
+	// Same story as pair: `adb connect` exits 0 whatever happened, and says
+	// what did on stdout.
+	if !connected(output) {
+		if output == "" {
+			output = "adb connect printed nothing"
+		}
+		return output, fmt.Errorf("%s", failedLine(output))
 	}
 	return output, nil
+}
+
+// connected reports whether adb connect's output says the device is
+// attached: "connected to ADDR" or "already connected to ADDR", the only two
+// things adb prints for one that is. Everything else is a reason it is not,
+// and adb has several: "failed to connect to ...", "cannot connect to ...",
+// "failed to authenticate to ADDR" from a device that has not accepted this
+// computer's key, "empty address", "bad port number ...". Looking for the
+// failures by name let the ones not on the list through as connected.
+func connected(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "connected to ") || strings.HasPrefix(line, "already connected to ") {
+			return true
+		}
+	}
+	return false
 }
 
 // Disconnect detaches a wireless device.

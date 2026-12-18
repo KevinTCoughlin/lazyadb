@@ -51,6 +51,7 @@ func FuzzParseQuery(f *testing.F) {
 func FuzzBufferAppend(f *testing.F) {
 	f.Add(uint8(3), []byte("aE\x00x\x00a.\x00\tat Foo\x00bI\x00y\x00"))
 	f.Add(uint8(1), []byte("aW\x00T\x00 at a\x00aW\x00T\x00Caused by: x\x00"))
+	f.Add(uint8(7), []byte("aW\x01\x00System.err\x00boom\x00aW\x02\x00System.err\x00bang\x00aW\x01\x00System.err\x00\tat a.A\x00aW\x02\x00System.err\x00\tat b.B\x00"))
 	f.Fuzz(func(t *testing.T, max uint8, script []byte) {
 		b := New(int(max%8) + 1)
 		serials := []string{"a", "b", "c"}
@@ -76,10 +77,26 @@ func FuzzBufferAppend(f *testing.F) {
 					level = 0
 				}
 			}
+			// The PID is from the third byte of the op, so the fuzzer
+			// can interleave processes on one device; none means a line
+			// that carried no PID.
+			pid := 0
+			if len(op) > 2 {
+				pid = int(op[2]) % 4
+			}
 			before := b.Len()
 			muted := b.Muted(serial)
-			b.Append(fleet.Line{Serial: serial, Level: level, Tag: fields[i+1], Text: fields[i+2]})
+			line := fleet.Line{Serial: serial, Level: level, Tag: fields[i+1], PID: pid, Text: fields[i+2]}
+			b.Append(line)
 
+			// A line is folded into a line of its own process, with its
+			// own tag, or it is an entry of its own.
+			if !muted && b.Len() == before && before > 0 {
+				into := b.last[sourceOf(line)]
+				if into == nil || into.Line.Serial != serial || into.Line.PID != pid || into.Line.Tag != line.Tag {
+					t.Fatalf("%+v was folded into %+v", line, into)
+				}
+			}
 			if b.Len() > b.max {
 				t.Fatalf("len %d over max %d", b.Len(), b.max)
 			}
@@ -94,13 +111,19 @@ func FuzzBufferAppend(f *testing.F) {
 					t.Fatalf("an entry holds %d frames, over %d", len(e.Frames), maxFrames)
 				}
 			}
-			for s, e := range b.last {
+			for src, e := range b.last {
+				if sourceOf(e.Line) != src {
+					t.Fatalf("last[%v] is a line from %v", src, sourceOf(e.Line))
+				}
+				if b.Muted(src.serial) {
+					t.Fatalf("last[%v] outlived the mute", src)
+				}
 				found := false
 				for _, held := range b.entries {
 					found = found || held == e
 				}
 				if !found {
-					t.Fatalf("last[%s] points at an evicted entry", s)
+					t.Fatalf("last[%v] points at an evicted entry", src)
 				}
 			}
 		}
