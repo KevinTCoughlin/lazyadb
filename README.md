@@ -152,7 +152,7 @@ commit, and build date.
 go install github.com/kevintcoughlin/lazyadb/cmd/lazyadb@latest
 ```
 
-`go install` requires Go 1.27.0+; the module toolchain and CI use Go 1.27.5.
+`go install` requires Go 1.28rc1+; the module and CI use Go 1.28rc1.
 A source build that is not a module version reports `dev` until release
 `-ldflags` fill it in.
 
