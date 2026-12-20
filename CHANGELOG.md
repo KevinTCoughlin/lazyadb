@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.0...v0.4.1) (2026-12-20)
+
+
+### Fixed
+
+* **ui:** let Ctrl+C quit from text prompts ([#53](https://github.com/KevinTCoughlin/lazyadb/issues/53)) ([5a0fb18](https://github.com/KevinTCoughlin/lazyadb/commit/5a0fb188d0170130af1e01e27ab1bfcd8a737efb))
+
 ## [0.4.0](https://github.com/KevinTCoughlin/lazyadb/compare/v0.3.1...v0.4.0) (2026-12-18)
 
 
