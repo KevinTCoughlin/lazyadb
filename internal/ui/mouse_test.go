@@ -101,3 +101,12 @@ func TestWheelIgnoredWhilePromptOpen(t *testing.T) {
 		t.Errorf("wheel moved the log behind an open prompt: logSel = %d, logFocus = %v", m.logSel, m.logFocus)
 	}
 }
+
+func TestWheelUpOnOnlyEntryKeepsFollowingTail(t *testing.T) {
+	m := modelWithLines(t, 1)
+	m = wheel(m, tea.MouseButtonWheelUp, devicePanelWidth+10)
+	next, _ := m.Update(linesMsg{fleet.Line{Serial: "a", Level: 'I', Tag: "T", Text: "newest"}})
+	if got := selectedText(next.(Model)); got != "newest" {
+		t.Fatalf("selected %q, want newest", got)
+	}
+}

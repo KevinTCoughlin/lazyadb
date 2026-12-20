@@ -784,11 +784,8 @@ func (m Model) scrollLog(delta int) Model {
 	}
 
 	current := m.logSelection(len(entries))
-	next := current + delta
-	switch {
-	case next < 0:
-		next = 0
-	case next >= len(entries)-1:
+	next := max(current+delta, 0)
+	if next >= len(entries)-1 {
 		m.logSel = -1
 		return m
 	}
