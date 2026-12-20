@@ -70,6 +70,29 @@ func TestWheelOverDevicePanelMovesDeviceSelection(t *testing.T) {
 	}
 }
 
+func TestWheelIgnoredOutsidePanels(t *testing.T) {
+	m := modelWithLines(t, 50)
+	m.devices = []adb.Device{{Serial: "a"}, {Serial: "b"}}
+	logX := m.deviceWidth() + 2
+	for _, tc := range []struct {
+		name string
+		x, y int
+	}{
+		{"status under devices", 0, m.height - 1},
+		{"status under log", logX, m.height - 1},
+		{"below view", logX, m.height},
+		{"right of view", m.width, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next, _ := m.Update(tea.MouseMsg{X: tc.x, Y: tc.y, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
+			got := next.(Model)
+			if got.selected != m.selected || got.logFocus != m.logFocus || got.logSel != m.logSel {
+				t.Errorf("wheel changed device selection or log cursor: selected = %d, logFocus = %v, logSel = %d", got.selected, got.logFocus, got.logSel)
+			}
+		})
+	}
+}
+
 func TestWheelIgnoredWhilePromptOpen(t *testing.T) {
 	m := modelWithLines(t, 50).openPrompt(modeFilter)
 

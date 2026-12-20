@@ -695,6 +695,10 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if m.mode != modeNormal || m.pairPanel || msg.Action != tea.MouseActionPress {
 		return m, nil
 	}
+	// The bottom row is the status bar, not part of either panel.
+	if msg.X < 0 || msg.X >= m.width || msg.Y < 0 || msg.Y >= m.height-1 {
+		return m, nil
+	}
 
 	var delta int
 	switch msg.Button {
