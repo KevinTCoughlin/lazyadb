@@ -137,6 +137,39 @@ func TestScreenshotKey(t *testing.T) {
 	}
 }
 
+func TestShotBarKeepsEscapeHintOnFailedRow(t *testing.T) {
+	t.Parallel()
+	m := modelWithLines(t, 0)
+	m = update(m, devices("a", "b"))
+	m.shotAbs = "/pictures/" + strings.Repeat("long-directory/", 8) + "shots"
+	m.shots = map[string]shotStatus{
+		"a": {finished: time.Now(), err: errors.New("capture failed")},
+		"b": {},
+	}
+
+	for _, tc := range []struct {
+		width int
+		tally string
+		hint  string
+	}{
+		{240, "1/2  1 failed", "esc: cancel"},
+		{40, "1/2  1 failed", "esc: cancel"},
+		{40, "2/2  1 failed", "esc: dismiss"},
+	} {
+		if tc.hint == "esc: dismiss" {
+			m.shots["b"] = shotStatus{finished: time.Now()}
+		}
+		m = sized(m, tc.width, 20)
+		bar := ansi.Strip(m.shotBar())
+		if ansi.StringWidth(bar) > tc.width || !strings.Contains(bar, tc.tally) || !strings.HasSuffix(strings.TrimSpace(bar), tc.hint) {
+			t.Errorf("width %d: want tally %q and %q, got %q", tc.width, tc.tally, tc.hint, bar)
+		}
+		if tc.width == 240 && !strings.Contains(bar, "capture failed") {
+			t.Errorf("wide bar lost the error: %q", bar)
+		}
+	}
+}
+
 // The prompt remembers what was typed and run, even into a directory that
 // turned out to be no good, but not what was typed and abandoned with esc.
 // An empty directory does nothing.
