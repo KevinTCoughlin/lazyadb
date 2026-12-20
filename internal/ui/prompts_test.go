@@ -14,6 +14,36 @@ import (
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 )
 
+func TestCtrlCQuitsFromPrompts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		mode mode
+	}{
+		{"filter", modeFilter},
+		{"install", modeInstallPrompt},
+		{"screenshot", modeShotPrompt},
+		{"pair address", modePairAddr},
+		{"pair code", modePairCode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := modelWithLines(t, 0).openPrompt(tc.mode)
+			next, _ := m.Update(keyMsg("q"))
+			m = next.(Model)
+			if m.quitting || m.mode != tc.mode || m.input.Value() != "q" {
+				t.Fatal("typing q should edit the prompt, not quit")
+			}
+			next, cmd := m.Update(keyMsg("ctrl+c"))
+			if !next.(Model).quitting || cmd == nil {
+				t.Fatal("Ctrl+C did not quit from the prompt")
+			}
+			if _, ok := cmd().(tea.QuitMsg); !ok {
+				t.Fatal("Ctrl+C did not emit tea.QuitMsg")
+			}
+		})
+	}
+}
+
 func TestFilterPromptEmptyAndEscape(t *testing.T) {
 	t.Parallel()
 	m := modelWithLines(t, 3)

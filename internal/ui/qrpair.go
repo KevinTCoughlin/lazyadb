@@ -146,10 +146,8 @@ func (m Model) handleQRDone(msg qrDoneMsg) (tea.Model, tea.Cmd) {
 // handleQRKey drives the panel while a QR attempt is showing.
 func (m Model) handleQRKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "q", "ctrl+c":
-		m.cancelQR()
-		m.quitting = true
-		return m, tea.Quit
+	case "q":
+		return m.quit()
 	case "esc", "w":
 		m.cancelQR()
 		return m, nil

@@ -237,9 +237,8 @@ func (m Model) handlePairKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleQRKey(msg)
 	}
 	switch msg.String() {
-	case "q", "ctrl+c":
-		m.quitting = true
-		return m, tea.Quit
+	case "q":
+		return m.quit()
 	case "esc", "w":
 		m.pairPanel = false
 		m.pairErr = nil
