@@ -57,9 +57,10 @@ func (m Model) loadGroups() tea.Cmd {
 // longer in the file gives way to the whole fleet.
 func (m Model) applyGroups(msg groupsMsg) Model {
 	m.groupsErr = msg.err
-	if msg.err == nil {
-		m.groupCfg = msg.cfg
+	if msg.err != nil {
+		return m
 	}
+	m.groupCfg = msg.cfg
 	if m.group != "" {
 		if _, ok := m.groupDef(); !ok {
 			m.group = ""

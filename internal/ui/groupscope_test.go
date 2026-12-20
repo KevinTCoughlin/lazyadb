@@ -351,10 +351,18 @@ func TestGroupsFileErrorsAndReload(t *testing.T) {
 		t.Fatalf("group = %q, want lab", m.group)
 	}
 
+	m = send(m, "a", "from-a")
+	m = update(m, devices("b"))
+	if !logShows(m, "from-a") {
+		t.Fatal("group log lost a's line before the reload")
+	}
 	write("[groups.lab]\nbogus = 1\n")
 	m = drain(t, m, m.loadGroups())
 	if m.group != "lab" || m.groupsErr == nil {
 		t.Errorf("broken reload: group=%q err=%v", m.group, m.groupsErr)
+	}
+	if !logShows(m, "from-a") {
+		t.Error("broken reload hid the disconnected group member's line")
 	}
 
 	write("[groups.other]\nserials = [\"a\"]\n")
