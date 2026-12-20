@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.2](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.1...v0.4.2) (2026-12-20)
+
+
+### Fixed
+
+* **ui:** ignore mouse wheel events outside the panels ([#56](https://github.com/KevinTCoughlin/lazyadb/issues/56)) ([83832c5](https://github.com/KevinTCoughlin/lazyadb/commit/83832c5226d97e3fcd9a139f0affb86b2f4b325d))
+* **ui:** keep Escape available in screenshot status ([#60](https://github.com/KevinTCoughlin/lazyadb/issues/60)) ([2422b1d](https://github.com/KevinTCoughlin/lazyadb/commit/2422b1dbfbf721e15acc9aa51a93f4bfcc05e351))
+
 ## [0.4.1](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.0...v0.4.1) (2026-12-20)
 
 
