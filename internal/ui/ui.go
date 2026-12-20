@@ -528,7 +528,17 @@ func (m Model) startInstall(apk string) (Model, tea.Cmd) {
 	return m, waitForInstall(run)
 }
 
+func (m Model) quit() (tea.Model, tea.Cmd) {
+	m.cancelQR()
+	m.quitting = true
+	return m, tea.Quit
+}
+
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// Ctrl+C quits even while a text input has focus; q is still editable.
+	if msg.Type == tea.KeyCtrlC {
+		return m.quit()
+	}
 	if m.mode != modeNormal {
 		return m.handleInputKey(msg)
 	}
@@ -537,9 +547,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
-	case "q", "ctrl+c":
-		m.quitting = true
-		return m, tea.Quit
+	case "q":
+		return m.quit()
 	case "tab":
 		m.logFocus = !m.logFocus
 		if !m.logFocus {
