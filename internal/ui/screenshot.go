@@ -224,30 +224,40 @@ func (m Model) renderShotStatus(st shotStatus) string {
 // tally, then the selected device's file or its failure in full.
 func (m Model) shotBar() string {
 	done, failed, total := m.shotTally()
-	state := fmt.Sprintf("screenshot → %s  %d/%d", tildeHome(m.shotAbs), done, total)
+	tally := fmt.Sprintf("%d/%d", done, total)
 	if failed > 0 {
-		state += fmt.Sprintf("  %d failed", failed)
+		tally += fmt.Sprintf("  %d failed", failed)
 	}
+	state := fmt.Sprintf("screenshot → %s  %s", tildeHome(m.shotAbs), tally)
 	hint := "esc: cancel"
 	if done == total {
 		hint = "esc: dismiss"
 	}
+	const sep = "  │  "
+	style := statusStyle
+	room := m.width - style.GetHorizontalPadding() - lipgloss.Width(sep+hint)
 	if m.selected < len(m.devices) {
 		if st, ok := m.shots[m.devices[m.selected].Serial]; ok && !st.running() {
-			room := m.width - lipgloss.Width(state) - 8
+			var detail string
 			if st.err != nil {
-				return errorStyle.Render(state + "  │  " + truncate(oneLine(st.err.Error()), room))
+				style = errorStyle
+				detail = st.err.Error()
+			} else {
+				detail = fmt.Sprintf("%s  %d×%d  %s", filepath.Base(st.shot.Path), st.shot.Width, st.shot.Height, formatBytes(st.shot.Bytes))
 			}
-			detail := fmt.Sprintf("%s  %d×%d  %s", filepath.Base(st.shot.Path), st.shot.Width, st.shot.Height, formatBytes(st.shot.Bytes))
-			// A long directory can leave no room for the file name;
-			// then the bar leaves the detail out rather than show an
-			// empty field between two separators.
-			if detail = truncate(oneLine(detail), room-lipgloss.Width(hint)-5); detail != "" && detail != "…" {
-				return statusStyle.Render(state + "  │  " + detail + "  │  " + hint)
+			// The file or error detail must not crowd out the Escape hint.
+			if detail = truncate(oneLine(detail), room-lipgloss.Width(state+sep)); detail != "" && detail != "…" {
+				return style.Render(state + sep + detail + sep + hint)
 			}
 		}
 	}
-	return statusStyle.Render(state + "  │  " + hint)
+	// Drop the directory before giving up the tally or the Escape hint.
+	for _, summary := range []string{state, "screenshot " + tally, tally} {
+		if lipgloss.Width(summary) <= room {
+			return style.Render(summary + sep + hint)
+		}
+	}
+	return style.Render(hint)
 }
 
 // shotPrompt is the status bar while the s prompt is open.
