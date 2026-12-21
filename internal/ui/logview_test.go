@@ -93,6 +93,16 @@ func TestLogWindowAcrossAnUnfoldedTrace(t *testing.T) {
 	}
 }
 
+func TestJumpToTopOfEmptyLogKeepsFollowingTail(t *testing.T) {
+	m := press(modelWithLines(t, 0), "tab")
+	m = press(m, "g")
+	m = send(m, "a", "first")
+	m = send(m, "a", "newest")
+	if got := selectedText(m); got != "newest" {
+		t.Fatalf("selected %q, want newest", got)
+	}
+}
+
 // A 64 KiB line is cut before it is styled, and still fills its row.
 func TestLongLineFillsItsRow(t *testing.T) {
 	m := modelWithLines(t, 0)

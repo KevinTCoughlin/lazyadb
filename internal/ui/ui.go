@@ -583,7 +583,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.scrollLog(-10).refreshLogView(), nil
 		}
 	case "g":
-		if m.logFocus {
+		if m.logFocus && len(m.visibleEntries()) > 0 {
 			m.logSel = 0
 			return m.refreshLogView(), nil
 		}
