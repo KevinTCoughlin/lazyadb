@@ -217,7 +217,7 @@ func TestBuildInfoFrom(t *testing.T) {
 	}
 
 	info := &debug.BuildInfo{
-		Main: debug.Module{Version: "v0.4.0"},
+		Main: {Version: "v0.4.0"},
 		Settings: []debug.BuildSetting{
 			{Key: "vcs.revision", Value: "abc123"},
 			{Key: "vcs.time", Value: "2026-12-15T00:00:00Z"},

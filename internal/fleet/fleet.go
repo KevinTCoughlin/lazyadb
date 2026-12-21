@@ -204,7 +204,7 @@ func (f *Fleet) tail(ctx context.Context, h *tailHandle, serial string, args []s
 
 	stream, err := f.client.Logcat(ctx, serial, args...)
 	if err != nil {
-		f.emit(Line{Serial: serial, Level: 'E', Tag: "lazyadb", Text: err.Error(), At: time.Now()})
+		f.emit({Serial: serial, Level: 'E', Tag: "lazyadb", Text: err.Error(), At: time.Now()})
 		return
 	}
 	// Closing is how the tail is torn down, from either side; by then there

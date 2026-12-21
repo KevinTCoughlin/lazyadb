@@ -32,7 +32,7 @@ func TestStartupReconnectsOnTheNewPort(t *testing.T) {
 	fake := newFakeADB(t)
 	fake.set("services", svcConnect)
 	seen := time.Now().Add(-48 * time.Hour)
-	store := newStore(t, known.Device{DeviceID: "LIVE", Addr: "10.0.0.5:39999", Label: "Pixel 7", LastConnected: seen})
+	store := newStore(t, {DeviceID: "LIVE", Addr: "10.0.0.5:39999", Label: "Pixel 7", LastConnected: seen})
 
 	m := start(t, fake, store, time.Second)
 
@@ -63,7 +63,7 @@ func TestStartupKeepsAnUnreachableDevice(t *testing.T) {
 	fake.set("connect.out", "failed to connect to '10.0.0.9:5555': No route to host\n")
 	fake.set("connect.exit", "1")
 	seen := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	store := newStore(t, known.Device{DeviceID: "adb-GONE-z", Addr: "10.0.0.9:5555", Label: "Tablet", LastConnected: seen})
+	store := newStore(t, {DeviceID: "adb-GONE-z", Addr: "10.0.0.9:5555", Label: "Tablet", LastConnected: seen})
 
 	m := start(t, fake, store, time.Second)
 
@@ -124,7 +124,7 @@ func TestStartupReconnectFailureShowsOnTheMainScreen(t *testing.T) {
 		fake := newFakeADB(t)
 		fake.set("connect.out", "failed to connect to '10.0.0.9:5555': No route to host\n")
 		fake.set("connect.exit", "1")
-		return fake, newStore(t, known.Device{DeviceID: "adb-GONE-z", Addr: "10.0.0.9:5555", Label: "Tablet"})
+		return fake, newStore(t, {DeviceID: "adb-GONE-z", Addr: "10.0.0.9:5555", Label: "Tablet"})
 	}
 
 	t.Run("shown once", func(t *testing.T) {
@@ -190,7 +190,7 @@ func TestStartupReconnectFailureShowsOnTheMainScreen(t *testing.T) {
 		t.Parallel()
 		fake, store := unreachable(t)
 		// No label: the device ID names it.
-		if err := store.Remember(known.Device{DeviceID: "adb-AWAY-q", Addr: "10.0.0.8:5555"}); err != nil {
+		if err := store.Remember({DeviceID: "adb-AWAY-q", Addr: "10.0.0.8:5555"}); err != nil {
 			t.Fatal(err)
 		}
 		m := start(t, fake, store, time.Second)
@@ -214,7 +214,7 @@ func TestStartupReconnectFailureShowsOnTheMainScreen(t *testing.T) {
 	t.Run("a successful startup says nothing", func(t *testing.T) {
 		t.Parallel()
 		fake := newFakeADB(t)
-		store := newStore(t, known.Device{DeviceID: "adb-HOME-h", Addr: "10.0.0.4:5555", Label: "Phone"})
+		store := newStore(t, {DeviceID: "adb-HOME-h", Addr: "10.0.0.4:5555", Label: "Phone"})
 		m := start(t, fake, store, time.Second)
 		if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "j/k: device") {
 			t.Errorf("status bar %q", bar)

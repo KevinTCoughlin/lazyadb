@@ -103,7 +103,7 @@ func FuzzBufferAppend(f *testing.F) {
 			if muted && b.Len() != before {
 				t.Fatalf("muted %s changed len %d -> %d", serial, before, b.Len())
 			}
-			if got := len(b.View(Filter{})); got != b.Len() {
+			if got := len(b.View({})); got != b.Len() {
 				t.Fatalf("unfiltered view has %d of %d entries", got, b.Len())
 			}
 			for _, e := range b.entries {

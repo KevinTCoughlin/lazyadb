@@ -190,7 +190,7 @@ func (m Model) connect(addr string) tea.Cmd {
 	return func() tea.Msg {
 		out, err := m.fleet.Connect(m.ctx, addr)
 		return pairDoneMsg{
-			result: fleet.PairResult{ConnectAddr: addr, Connected: err == nil, Output: out},
+			result: {ConnectAddr: addr, Connected: err == nil, Output: out},
 			err:    err,
 		}
 	}
@@ -226,7 +226,7 @@ func (m Model) disconnect(svc adb.MDNSService) tea.Cmd {
 			// reported as a failed disconnect, because the disconnect worked.
 			_ = store.Forget(svc.DeviceID())
 		}
-		return pairDoneMsg{result: fleet.PairResult{ConnectAddr: svc.Addr}, err: err}
+		return pairDoneMsg{result: {ConnectAddr: svc.Addr}, err: err}
 	}
 }
 
@@ -300,7 +300,7 @@ func (m Model) handlePairKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) selectedRow() (pairRow, bool) {
 	rows := m.pairRows()
 	if m.pairSelected < 0 || m.pairSelected >= len(rows) {
-		return pairRow{}, false
+		return {}, false
 	}
 	return rows[m.pairSelected], true
 }

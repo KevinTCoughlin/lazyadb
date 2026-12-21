@@ -173,12 +173,12 @@ func (f *Fleet) Install(ctx context.Context, apk string, serials []string, opts 
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			case <-runCtx.Done():
-				run.set(InstallStatus{Serial: serial, State: InstallCancelled, Err: runCtx.Err()})
+				run.set({Serial: serial, State: InstallCancelled, Err: runCtx.Err()})
 				return
 			}
 
 			started := time.Now()
-			run.set(InstallStatus{Serial: serial, State: InstallRunning, Started: started})
+			run.set({Serial: serial, State: InstallRunning, Started: started})
 
 			output, err := f.client.Install(runCtx, serial, apk, opts)
 			status := InstallStatus{

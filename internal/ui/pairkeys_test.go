@@ -346,7 +346,7 @@ func TestConnectAndDisconnectLiveRow(t *testing.T) {
 	t.Parallel()
 	fake := newFakeADB(t)
 	fake.set("services", svcConnect)
-	store := newStore(t, known.Device{DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5"})
+	store := newStore(t, {DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5"})
 	m := panelOver(t, fake, store)
 
 	rows := m.pairRows()
@@ -370,7 +370,7 @@ func TestConnectAndDisconnectLiveRow(t *testing.T) {
 	}
 
 	// A failed disconnect keeps the device remembered.
-	store = newStore(t, known.Device{DeviceID: "LIVE", Addr: "10.0.0.5:40000"})
+	store = newStore(t, {DeviceID: "LIVE", Addr: "10.0.0.5:40000"})
 	fake.set("disconnect.out", "error: no such device '10.0.0.5:42137'\n")
 	fake.set("disconnect.exit", "1")
 	m = key(t, panelOver(t, fake, store), "d")
@@ -383,7 +383,7 @@ func TestConnectKnownRow(t *testing.T) {
 	t.Parallel()
 	fake := newFakeADB(t)
 	old := time.Now().Add(-48 * time.Hour)
-	store := newStore(t, known.Device{DeviceID: "ASLEEP", Addr: "10.0.0.9:40000", Label: "Tablet", LastConnected: old})
+	store := newStore(t, {DeviceID: "ASLEEP", Addr: "10.0.0.9:40000", Label: "Tablet", LastConnected: old})
 	m := panelOver(t, fake, store)
 
 	if view := m.View(); !strings.Contains(view, "last seen 2d ago") {
@@ -407,7 +407,7 @@ func TestConnectKnownRow(t *testing.T) {
 	}
 
 	// A device stored without an address cannot be connected to.
-	store = newStore(t, known.Device{DeviceID: "NOADDR", Label: "Old"})
+	store = newStore(t, {DeviceID: "NOADDR", Label: "Old"})
 	m = panelOver(t, fake, store)
 	if view := m.View(); !strings.Contains(view, "(no saved address)") {
 		t.Errorf("view:\n%s", view)
@@ -425,7 +425,7 @@ func TestDeviceLeavesWhilePanelIsOpen(t *testing.T) {
 	fake := newFakeADB(t)
 	fake.set("services", svcPairing+svcConnect+"adb-OTHER-z\t_adb-tls-connect._tcp\t10.0.0.6:42000\n")
 	fake.set("devices", "10.0.0.5:42137\tdevice product:p model:Pixel_5 device:d transport_id:1\n")
-	store := newStore(t, known.Device{DeviceID: "GONE", Addr: "10.0.0.5:42137", Label: "Pixel 5"})
+	store := newStore(t, {DeviceID: "GONE", Addr: "10.0.0.5:42137", Label: "Pixel 5"})
 	m := panelOver(t, fake, store)
 	m = drain(t, m, m.refresh())
 
@@ -482,7 +482,7 @@ func TestAttachedKnownDeviceSaysSo(t *testing.T) {
 	t.Parallel()
 	fake := newFakeADB(t)
 	fake.set("devices", "10.0.0.9:40000\tdevice product:p model:Tab device:d transport_id:1\n")
-	store := newStore(t, known.Device{DeviceID: "TAB", Addr: "10.0.0.9:40000", Label: "Tab"})
+	store := newStore(t, {DeviceID: "TAB", Addr: "10.0.0.9:40000", Label: "Tab"})
 	m := panelOver(t, fake, store)
 	m = drain(t, m, m.refresh())
 	if view := m.View(); !strings.Contains(view, "attached") {
@@ -553,9 +553,9 @@ func TestReconnectSummary(t *testing.T) {
 	m := panelOver(t, fake, store)
 	m = drain(t, m, func() tea.Msg {
 		return reconnectMsg{results: []fleet.ReconnectResult{
-			{Device: known.Device{DeviceID: "A", Label: "A"}, Addr: "10.0.0.1:1", Connected: true},
-			{Device: known.Device{DeviceID: "B"}, Addr: "10.0.0.2:2", Connected: true, Rediscovered: true},
-			{Device: known.Device{DeviceID: "C"}, Addr: "10.0.0.3:3"},
+			{Device: {DeviceID: "A", Label: "A"}, Addr: "10.0.0.1:1", Connected: true},
+			{Device: {DeviceID: "B"}, Addr: "10.0.0.2:2", Connected: true, Rediscovered: true},
+			{Device: {DeviceID: "C"}, Addr: "10.0.0.3:3"},
 		}}
 	})
 	if view := m.View(); !strings.Contains(view, "reattached 2/3 known device(s), 1 on a new port, 1 unreachable") {
@@ -793,17 +793,17 @@ func FuzzPairPanel(f *testing.F) {
 			case 8:
 				apply(discoverMsg{})
 			case 9:
-				_ = store.Remember(known.Device{DeviceID: w, Addr: word(i + 2), Label: word(i + 1)})
+				_ = store.Remember({DeviceID: w, Addr: word(i + 2), Label: word(i + 1)})
 			case 10:
 				apply(forgetMsg{err: store.Forget(w)})
 			case 11:
 				apply(devicesMsg{devices: []adb.Device{{Serial: word(i + 2), State: "device", Model: w}}})
 			case 12:
-				apply(pairDoneMsg{result: fleet.PairResult{PairAddr: w, ConnectAddr: word(i + 1), DeviceID: word(i + 2), Connected: true}})
+				apply(pairDoneMsg{result: {PairAddr: w, ConnectAddr: word(i + 1), DeviceID: word(i + 2), Connected: true}})
 			case 13:
 				apply(pairDoneMsg{err: errors.New(w + "\n" + word(i+1))})
 			case 14:
-				apply(knownConnectMsg{result: fleet.ReconnectResult{Device: known.Device{DeviceID: w}, Addr: word(i + 1), Err: errors.New(word(i + 2))}})
+				apply(knownConnectMsg{result: {Device: {DeviceID: w}, Addr: word(i + 1), Err: errors.New(word(i + 2))}})
 			case 15:
 				apply(tea.WindowSizeMsg{Width: 20 + int(op), Height: 12 + int(op)%40})
 			}

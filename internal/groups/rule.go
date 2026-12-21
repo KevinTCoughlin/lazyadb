@@ -71,17 +71,17 @@ func ParseRule(s string) (Rule, error) {
 		}
 		term, after, err := parseTerm(rest)
 		if err != nil {
-			return Rule{}, err
+			return {}, err
 		}
 		if seen[term.Key] {
-			return Rule{}, fmt.Errorf("%s appears twice; a rule's terms must all hold, so list the alternatives as separate rules", displayKey(term.Key))
+			return {}, fmt.Errorf("%s appears twice; a rule's terms must all hold, so list the alternatives as separate rules", displayKey(term.Key))
 		}
 		seen[term.Key] = true
 		rule.Terms = append(rule.Terms, term)
 		rest = after
 	}
 	if len(rule.Terms) == 0 {
-		return Rule{}, errors.New("empty rule")
+		return {}, errors.New("empty rule")
 	}
 	return rule, nil
 }
@@ -98,7 +98,7 @@ func parseTerm(s string) (Term, string, error) {
 		eq = -1
 	}
 	if eq < 0 {
-		return Term{}, "", fmt.Errorf("%q is not KEY=VALUE", firstWord(s))
+		return {}, "", fmt.Errorf("%q is not KEY=VALUE", firstWord(s))
 	}
 	key := s[:eq]
 	var term Term
@@ -110,12 +110,12 @@ func parseTerm(s string) (Term, string, error) {
 	case strings.Contains(key, ".") && adb.LegalPropertyName(key):
 		term.Key = key
 	default:
-		return Term{}, "", fmt.Errorf("unknown key %q: use transport, model, manufacturer, serialno, or a property name such as ro.build.type", key)
+		return {}, "", fmt.Errorf("unknown key %q: use transport, model, manufacturer, serialno, or a property name such as ro.build.type", key)
 	}
 
 	value, rest, err := parseValue(s[eq+1:])
 	if err != nil {
-		return Term{}, "", fmt.Errorf("%s: %w", key, err)
+		return {}, "", fmt.Errorf("%s: %w", key, err)
 	}
 	if strings.HasSuffix(value, "*") {
 		term.Prefix = true
@@ -124,13 +124,13 @@ func parseTerm(s string) (Term, string, error) {
 	term.Value = value
 	if term.Key == keyTransport {
 		if term.Prefix {
-			return Term{}, "", errors.New("transport takes usb, wifi, or emulator, not a pattern")
+			return {}, "", errors.New("transport takes usb, wifi, or emulator, not a pattern")
 		}
 		switch strings.ToLower(value) {
 		case TransportUSB, TransportWiFi, TransportEmulator:
 			term.Value = strings.ToLower(value)
 		default:
-			return Term{}, "", fmt.Errorf("transport %q: want usb, wifi, or emulator", value)
+			return {}, "", fmt.Errorf("transport %q: want usb, wifi, or emulator", value)
 		}
 	}
 	return term, rest, nil

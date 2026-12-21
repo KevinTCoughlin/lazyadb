@@ -139,49 +139,49 @@ type PNGInfo struct {
 func ParsePNG(data []byte) (PNGInfo, error) {
 	if !bytes.HasPrefix(data, pngSignature) {
 		if len(data) == 0 {
-			return PNGInfo{}, errors.New("no image: the output was empty")
+			return {}, errors.New("no image: the output was empty")
 		}
-		return PNGInfo{}, fmt.Errorf("not a PNG (%d bytes)", len(data))
+		return {}, fmt.Errorf("not a PNG (%d bytes)", len(data))
 	}
 	var info PNGInfo
 	for off, first := len(pngSignature), true; ; first = false {
 		if len(data)-off < 12 {
-			return PNGInfo{}, fmt.Errorf("PNG cut short at %d bytes", len(data))
+			return {}, fmt.Errorf("PNG cut short at %d bytes", len(data))
 		}
 		length := binary.BigEndian.Uint32(data[off:])
 		kind := data[off+4 : off+8]
 		// The spec caps a chunk at 2^31-1 bytes; checking against what is
 		// left also keeps the sum below from overflowing.
 		if length > 1<<31-1 || uint64(length) > uint64(len(data)-off-12) {
-			return PNGInfo{}, fmt.Errorf("PNG cut short at %d bytes", len(data))
+			return {}, fmt.Errorf("PNG cut short at %d bytes", len(data))
 		}
 		for _, c := range kind {
 			if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') {
-				return PNGInfo{}, fmt.Errorf("PNG chunk at byte %d has a bad type", off)
+				return {}, fmt.Errorf("PNG chunk at byte %d has a bad type", off)
 			}
 		}
 		end := off + 8 + int(length)
 		if binary.BigEndian.Uint32(data[end:]) != crc32.ChecksumIEEE(data[off+4:end]) {
-			return PNGInfo{}, fmt.Errorf("PNG chunk %q at byte %d fails its CRC", kind, off)
+			return {}, fmt.Errorf("PNG chunk %q at byte %d fails its CRC", kind, off)
 		}
 		body := data[off+8 : end]
 		switch {
 		case first:
 			if string(kind) != "IHDR" || length != 13 {
-				return PNGInfo{}, errors.New("PNG does not start with an IHDR chunk")
+				return {}, errors.New("PNG does not start with an IHDR chunk")
 			}
 			w, h := binary.BigEndian.Uint32(body), binary.BigEndian.Uint32(body[4:])
 			if w == 0 || h == 0 || w > 1<<31-1 || h > 1<<31-1 {
-				return PNGInfo{}, fmt.Errorf("PNG has a bad size %d×%d", w, h)
+				return {}, fmt.Errorf("PNG has a bad size %d×%d", w, h)
 			}
-			info = PNGInfo{Width: int(w), Height: int(h)}
+			info = {Width: int(w), Height: int(h)}
 		case string(kind) == "IHDR":
-			return PNGInfo{}, errors.New("PNG has a second IHDR chunk")
+			return {}, errors.New("PNG has a second IHDR chunk")
 		}
 		off = end + 4
 		if string(kind) == "IEND" {
 			if off != len(data) {
-				return PNGInfo{}, fmt.Errorf("%d bytes follow the PNG's end", len(data)-off)
+				return {}, fmt.Errorf("%d bytes follow the PNG's end", len(data)-off)
 			}
 			return info, nil
 		}

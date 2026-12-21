@@ -61,16 +61,16 @@ func (f *Fleet) Screenshot(ctx context.Context, serial, model, dir string, at ti
 	if err != nil {
 		// A killed adb says "signal: killed"; say why it was killed.
 		if ctx.Err() != nil {
-			return Shot{}, ctx.Err()
+			return {}, ctx.Err()
 		}
 		if capCtx.Err() != nil {
-			return Shot{}, fmt.Errorf("adb -s %s exec-out screencap: no screenshot after %s", serial, ScreenshotTimeout)
+			return {}, fmt.Errorf("adb -s %s exec-out screencap: no screenshot after %s", serial, ScreenshotTimeout)
 		}
-		return Shot{}, err
+		return {}, err
 	}
 	path, err := saveNew(dir, ShotName(model, serial, at), data)
 	if err != nil {
-		return Shot{}, err
+		return {}, err
 	}
 	return Shot{Serial: serial, Path: path, Bytes: len(data), Width: info.Width, Height: info.Height}, nil
 }

@@ -72,7 +72,7 @@ type selectArgs struct {
 // selection normalizes the arguments the way the CLI's -s and -g do: items
 // may hold commas, blanks are dropped, and repeats count once.
 func (a selectArgs) selection() selection.Selection {
-	return selection.Selection{Serials: splitAll(a.Serials), Groups: splitAll(a.Groups)}
+	return {Serials: splitAll(a.Serials), Groups: splitAll(a.Groups)}
 }
 
 func splitAll(items []string) []string {

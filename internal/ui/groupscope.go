@@ -84,7 +84,7 @@ func (m Model) groupNames() []string {
 // groupDef is the scoped group's definition.
 func (m Model) groupDef() (groups.Group, bool) {
 	if m.group == "" || m.groupCfg == nil {
-		return groups.Group{}, false
+		return {}, false
 	}
 	g, ok := m.groupCfg.Groups[m.group]
 	return g, ok
@@ -136,7 +136,7 @@ type groupScope struct {
 func (m Model) groupScope() (s groupScope, ok bool) {
 	g, ok := m.groupDef()
 	if !ok {
-		return groupScope{}, false
+		return {}, false
 	}
 	gs := []groups.Group{g}
 	s.res = groups.Resolve(gs, m.devices, m.props)[0]

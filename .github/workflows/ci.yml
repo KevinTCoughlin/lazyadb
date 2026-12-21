@@ -30,9 +30,9 @@ jobs:
         with:
           # v2.16.0 is the latest release, built with Go 1.27. Its
           # golang.org/x/tools v0.53.0 cannot read Go 1.28 export data, so
-          # typechecking fails on this toolchain. This commit is current
-          # main, which depends on x/tools v0.54.0 and delegates export data
-          # to the Go 1.28 standard library. goinstall builds that commit
-          # with the toolchain selected above. There is no release to pin yet.
+          # typechecking fails on this toolchain. This commit depends on
+          # x/tools v0.54.0 and delegates export data to the Go 1.28
+          # standard library. goinstall builds that commit with the
+          # toolchain selected above. There is no release to pin yet.
           version: a6dc024d78db02da42e6ded2fe2ec910e88322c4
           install-mode: goinstall

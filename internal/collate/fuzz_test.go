@@ -61,7 +61,7 @@ func FuzzReport(f *testing.F) {
 		for i := 0; i+6 <= len(script); i += 6 {
 			op := script[i : i+6]
 			r := fleet.ShellResult{
-				Device:   adb.Device{Serial: fmt.Sprintf("d%d", i/6), State: "device", Model: word(op[5])},
+				Device:   {Serial: fmt.Sprintf("d%d", i/6), State: "device", Model: word(op[5])},
 				Ran:      true,
 				Duration: time.Duration(op[4]) * 700 * time.Millisecond,
 			}
@@ -79,7 +79,7 @@ func FuzzReport(f *testing.F) {
 				r.Err = fmt.Errorf("adb -s x shell: %w", context.Canceled)
 			case 5:
 				// Never asked: not online.
-				r = fleet.ShellResult{Device: adb.Device{Serial: r.Device.Serial, State: "unauthorized"}, Err: errors.New(word(op[1]))}
+				r = fleet.ShellResult{Device: {Serial: r.Device.Serial, State: "unauthorized"}, Err: errors.New(word(op[1]))}
 			}
 			results = append(results, r)
 		}

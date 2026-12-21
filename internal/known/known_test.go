@@ -19,10 +19,10 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 
 	now := time.Now().Truncate(time.Second)
-	if err := store.Remember(Device{DeviceID: "DEV1", Addr: "10.0.0.5:42137", Label: "Pixel 5", LastConnected: now}); err != nil {
+	if err := store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:42137", Label: "Pixel 5", LastConnected: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Remember(Device{DeviceID: "DEV2", Addr: "10.0.0.6:35111", LastConnected: now.Add(time.Hour)}); err != nil {
+	if err := store.Remember({DeviceID: "DEV2", Addr: "10.0.0.6:35111", LastConnected: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -51,10 +51,10 @@ func TestRememberUpdatesAddressKeepingLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.Remember(Device{DeviceID: "DEV1", Addr: "10.0.0.5:42137", Label: "Pixel 5"}); err != nil {
+	if err := store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:42137", Label: "Pixel 5"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Remember(Device{DeviceID: "DEV1", Addr: "10.0.0.5:51999"}); err != nil {
+	if err := store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:51999"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,7 +73,7 @@ func TestRememberUpdatesAddressKeepingLabel(t *testing.T) {
 func TestForget(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "known.json")
 	store, _ := Load(path)
-	_ = store.Remember(Device{DeviceID: "DEV1", Addr: "10.0.0.5:1"})
+	_ = store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:1"})
 
 	if err := store.Forget("DEV1"); err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestForget(t *testing.T) {
 
 func TestRememberRequiresDeviceID(t *testing.T) {
 	store, _ := Load(filepath.Join(t.TempDir(), "known.json"))
-	if err := store.Remember(Device{Addr: "10.0.0.5:1"}); err == nil {
+	if err := store.Remember({Addr: "10.0.0.5:1"}); err == nil {
 		t.Error("a device with no ID should be rejected")
 	}
 }
@@ -113,7 +113,7 @@ func TestLoadCorruptFileIsNotFatal(t *testing.T) {
 		t.Errorf("corrupt store = %+v, want empty", got)
 	}
 	// And it must still be writable afterwards.
-	if err := store.Remember(Device{DeviceID: "DEV1", Addr: "10.0.0.5:1"}); err != nil {
+	if err := store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:1"}); err != nil {
 		t.Errorf("store unusable after corrupt load: %v", err)
 	}
 }
