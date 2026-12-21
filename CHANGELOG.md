@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.3](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.2...v0.4.3) (2026-12-21)
+
+
+### Fixed
+
+* **ui:** keep following the tail after jumping to an empty log ([#63](https://github.com/KevinTCoughlin/lazyadb/issues/63)) ([fa157a2](https://github.com/KevinTCoughlin/lazyadb/commit/fa157a293a8dcc7a59bf27f9de36faddfd7ca3b3))
+* **ui:** keep group log history after a failed reload ([#61](https://github.com/KevinTCoughlin/lazyadb/issues/61)) ([28d4a40](https://github.com/KevinTCoughlin/lazyadb/commit/28d4a409cc59affe48e4a19646b3580925582ad6))
+
 ## [0.4.2](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.1...v0.4.2) (2026-12-20)
 
 
