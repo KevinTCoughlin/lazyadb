@@ -119,7 +119,7 @@ func (f *Fleet) RememberConnected(store *known.Store, deviceID, addr, label stri
 	if store == nil || deviceID == "" {
 		return nil
 	}
-	return store.Remember(known.Device{
+	return store.Remember({
 		DeviceID:      deviceID,
 		Addr:          addr,
 		Label:         label,

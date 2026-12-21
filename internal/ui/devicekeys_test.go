@@ -585,7 +585,7 @@ func fuzzShot(m Model, op byte, word, base string) Model {
 		}
 		shot := shotMsg{seq: m.shotSeq, serial: serial}
 		if op%5 == 3 {
-			shot.shot = fleet.Shot{Serial: serial, Path: "/tmp/" + word + ".png", Bytes: int(op) << 12, Width: 1080, Height: 2424}
+			shot.shot = {Serial: serial, Path: "/tmp/" + word + ".png", Bytes: int(op) << 12, Width: 1080, Height: 2424}
 		} else {
 			shot.err = errors.New(word)
 		}

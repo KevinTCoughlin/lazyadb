@@ -24,7 +24,7 @@ func TestInterleavedTracesStayIntact(t *testing.T) {
 	b.Append(line("A", 'E', "AndroidRuntime", "\tat com.a.Foo.main(Foo.java:2)"))
 	b.Append(line("B", 'E', "AndroidRuntime", "\t... 3 more"))
 
-	entries := b.View(Filter{})
+	entries := b.View({})
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries, want 2 (one trace per device): %+v", len(entries), entries)
 	}
@@ -87,7 +87,7 @@ func TestCausedByAndMoreAttach(t *testing.T) {
 	b.Append(line("A", 'E', "AndroidRuntime", "\tSuppressed: java.io.IOException"))
 	b.Append(line("A", 'E', "AndroidRuntime", "\t... 12 more"))
 
-	entries := b.View(Filter{})
+	entries := b.View({})
 	if len(entries) != 1 {
 		t.Fatalf("got %d entries, want 1", len(entries))
 	}
@@ -116,7 +116,7 @@ func TestUnindentedCausedByStaysInTrace(t *testing.T) {
 		b.Append(line("A", 'E', "AndroidRuntime", text))
 	}
 
-	entries := b.View(Filter{})
+	entries := b.View({})
 	if len(entries) != 1 {
 		t.Fatalf("got %d entries, want 1 (the cause split off): %+v", len(entries), entries)
 	}
@@ -124,7 +124,7 @@ func TestUnindentedCausedByStaysInTrace(t *testing.T) {
 		t.Errorf("Frames = %+v, want 5", entries[0].Frames)
 	}
 	// The root cause is usually what you are searching for.
-	if got := b.View(Filter{Text: "NullPointerException"}); len(got) != 1 || got[0] != entries[0] {
+	if got := b.View({Text: "NullPointerException"}); len(got) != 1 || got[0] != entries[0] {
 		t.Errorf("searching for the cause found %+v, want the whole trace", got)
 	}
 }
@@ -151,7 +151,7 @@ func TestEvictionDoesNotStrandContinuationTargets(t *testing.T) {
 	// buffer, or it would vanish from the view entirely.
 	b.Append(line("A", 'E', "AndroidRuntime", "\tat com.a.Foo.run(Foo.java:1)"))
 
-	entries := b.View(Filter{})
+	entries := b.View({})
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries, want 2 (cap)", len(entries))
 	}
@@ -169,7 +169,7 @@ func TestBufferCap(t *testing.T) {
 	if got := b.Len(); got != 3 {
 		t.Errorf("Len() = %d, want 3", got)
 	}
-	if got := b.View(Filter{})[0].Line.Text; got != "h" {
+	if got := b.View({})[0].Line.Text; got != "h" {
 		t.Errorf("oldest kept = %q, want \"h\"", got)
 	}
 }
@@ -186,7 +186,7 @@ func TestEndlessFramesStayBounded(t *testing.T) {
 	if got := b.Len(); got != 4 {
 		t.Errorf("Len() = %d, want the ring full at 4", got)
 	}
-	for i, e := range b.View(Filter{}) {
+	for i, e := range b.View({}) {
 		if len(e.Frames) > maxFrames {
 			t.Fatalf("entry %d holds %d frames, over %d", i, len(e.Frames), maxFrames)
 		}
@@ -198,7 +198,7 @@ func TestEndlessFramesStayBounded(t *testing.T) {
 	for range maxFrames {
 		b.Append(line("A", 'E', "AndroidRuntime", "\tat a.b(c.java:1)"))
 	}
-	if b.Len() != 1 || len(b.View(Filter{})[0].Frames) != maxFrames {
+	if b.Len() != 1 || len(b.View({})[0].Frames) != maxFrames {
 		t.Errorf("a %d-frame trace became %d entries", maxFrames, b.Len())
 	}
 }
@@ -208,7 +208,7 @@ func TestFilterByDevice(t *testing.T) {
 	b.Append(line("A", 'I', "Tag", "from a"))
 	b.Append(line("B", 'I', "Tag", "from b"))
 
-	got := b.View(Filter{Serial: "B"})
+	got := b.View({Serial: "B"})
 	if len(got) != 1 || got[0].Line.Text != "from b" {
 		t.Errorf("View(Serial: B) = %+v", got)
 	}
@@ -222,7 +222,7 @@ func TestFilterByLevel(t *testing.T) {
 	b.Append(line("A", 'E', "Tag", "error"))
 	b.Append(line("A", 0, "", "--------- beginning of main"))
 
-	got := b.View(Filter{MinLevel: 'W'})
+	got := b.View({MinLevel: 'W'})
 	if len(got) != 2 {
 		t.Fatalf("got %d entries, want 2 (warn and error): %+v", len(got), got)
 	}
@@ -240,10 +240,10 @@ func TestFilterMatchesInsideFoldedFrames(t *testing.T) {
 	b.Append(line("A", 'E', "AndroidRuntime", "FATAL EXCEPTION: main"))
 	b.Append(line("A", 'E', "AndroidRuntime", "\tat com.example.deep.Widget.inflate(Widget.java:42)"))
 
-	if got := b.View(Filter{Text: "widget"}); len(got) != 1 {
+	if got := b.View({Text: "widget"}); len(got) != 1 {
 		t.Errorf("View(Text: widget) = %+v, want the trace whose frame matches", got)
 	}
-	if got := b.View(Filter{Text: "nothing-here"}); len(got) != 0 {
+	if got := b.View({Text: "nothing-here"}); len(got) != 0 {
 		t.Errorf("View(Text: nothing-here) = %+v, want none", got)
 	}
 }
@@ -253,7 +253,7 @@ func TestFilterMatchesTag(t *testing.T) {
 	b.Append(line("A", 'I', "ActivityManager", "start"))
 	b.Append(line("A", 'I', "OtherTag", "start"))
 
-	if got := b.View(Filter{Text: "activitymanager"}); len(got) != 1 {
+	if got := b.View({Text: "activitymanager"}); len(got) != 1 {
 		t.Errorf("tag filter = %+v, want 1", got)
 	}
 }
@@ -270,7 +270,7 @@ func TestClear(t *testing.T) {
 	if b.Len() != 1 {
 		t.Errorf("Len() = %d, want 1", b.Len())
 	}
-	if b.View(Filter{})[0].IsTrace() {
+	if b.View({})[0].IsTrace() {
 		t.Error("frame attached to a cleared entry")
 	}
 }
@@ -286,23 +286,23 @@ func TestPIDFilter(t *testing.T) {
 	b.Append(pidLine("A", 3150, "from the app's :remote process"))
 	b.Append(line("A", 0, "", "--------- beginning of main"))
 
-	got := b.View(Filter{PIDs: []int{3121}})
+	got := b.View({PIDs: []int{3121}})
 	if len(got) != 1 || got[0].Line.Text != "from the app" {
 		t.Errorf("pid 3121 = %+v, want only the app's line", got)
 	}
 
-	got = b.View(Filter{PIDs: []int{3121, 3150}})
+	got = b.View({PIDs: []int{3121, 3150}})
 	if len(got) != 2 {
 		t.Errorf("pids 3121,3150 matched %d entries, want 2", len(got))
 	}
 
 	// PID combines with text rather than replacing it.
-	got = b.View(Filter{PIDs: []int{3121, 3150}, Text: "remote"})
+	got = b.View({PIDs: []int{3121, 3150}, Text: "remote"})
 	if len(got) != 1 || got[0].Line.PID != 3150 {
 		t.Errorf("pid + text = %+v, want the :remote line", got)
 	}
 
-	if got := b.View(Filter{}); len(got) != 4 {
+	if got := b.View({}); len(got) != 4 {
 		t.Errorf("no PID filter kept %d entries, want 4 (including the pid-less line)", len(got))
 	}
 }
@@ -340,44 +340,44 @@ func TestPkgFilterSpansDevicesAndRestarts(t *testing.T) {
 	}{
 		{
 			name:   "one package, every device, every pid it has had",
-			filter: Filter{Pkgs: []string{"com.example.app"}},
+			filter: {Pkgs: []string{"com.example.app"}},
 			want:   []string{"A before crash", "B running", "A after restart", "A remote process"},
 		},
 		{
 			name:   "trailing star is a prefix",
-			filter: Filter{Pkgs: []string{"com.example.app*"}},
+			filter: {Pkgs: []string{"com.example.app*"}},
 			want: []string{"A before crash", "B running", "A after restart", "A remote process",
 				"A debug build", "A longer name"},
 		},
 		{
 			name:   "two packages",
-			filter: Filter{Pkgs: []string{"com.other.app", "system_server"}},
+			filter: {Pkgs: []string{"com.other.app", "system_server"}},
 			want:   []string{"A system", "B other app with A's pid"},
 		},
 		{
 			name:   "scoped to one device",
-			filter: Filter{Pkgs: []string{"com.example.app"}, Serial: "B"},
+			filter: {Pkgs: []string{"com.example.app"}, Serial: "B"},
 			want:   []string{"B running"},
 		},
 		{
 			name:   "combined with text",
-			filter: Filter{Pkgs: []string{"com.example.app"}, Text: "restart"},
+			filter: {Pkgs: []string{"com.example.app"}, Text: "restart"},
 			want:   []string{"A after restart"},
 		},
 		{
 			name:   "a pid adds to the packages rather than narrowing them",
-			filter: Filter{Pkgs: []string{"com.other.app"}, PIDs: []int{77}},
+			filter: {Pkgs: []string{"com.other.app"}, PIDs: []int{77}},
 			want:   []string{"B other app with A's pid", "B unnamed process"},
 		},
 		{
 			name:   "a bare star still needs a named process",
-			filter: Filter{Pkgs: []string{"*"}},
+			filter: {Pkgs: []string{"*"}},
 			want: []string{"A before crash", "B running", "A system", "B other app with A's pid",
 				"A after restart", "A remote process", "A debug build", "A longer name"},
 		},
 		{
 			name:   "unknown package",
-			filter: Filter{Pkgs: []string{"com.example"}},
+			filter: {Pkgs: []string{"com.example"}},
 			want:   []string{},
 		},
 	}
@@ -462,7 +462,7 @@ func TestMutedDeviceLinesAreDropped(t *testing.T) {
 	b.Append(line("quiet", 'I', "App", "useful"))
 	b.Append(line("noisy", 'I', "Spam", "spam 2"))
 
-	got := b.View(Filter{})
+	got := b.View({})
 	if len(got) != 1 || got[0].Line.Serial != "quiet" {
 		t.Fatalf("entries = %+v, want only the unmuted device's line", got)
 	}
@@ -473,7 +473,7 @@ func TestMutedDeviceLinesAreDropped(t *testing.T) {
 	// Unmuting resumes from now on; what arrived while muted is gone.
 	b.SetMuted("noisy", false)
 	b.Append(line("noisy", 'I', "Spam", "spam 3"))
-	if got := b.View(Filter{Serial: "noisy"}); len(got) != 1 || got[0].Line.Text != "spam 3" {
+	if got := b.View({Serial: "noisy"}); len(got) != 1 || got[0].Line.Text != "spam 3" {
 		t.Errorf("after unmute = %+v, want only the line logged after unmuting", got)
 	}
 }
@@ -517,7 +517,7 @@ func TestTraceSurvivesAnotherProcessLoggingOnTheSameDevice(t *testing.T) {
 	b.Append(traceLine("a", 100, 'E', "AndroidRuntime", "\tat com.example.A.two(A.java:2)"))
 	b.Append(traceLine("a", 100, 'E', "AndroidRuntime", "Caused by: java.io.IOException: disk"))
 
-	entries := b.View(Filter{})
+	entries := b.View({})
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries, want the trace and the line among it: %+v", len(entries), entries)
 	}
@@ -540,7 +540,7 @@ func TestTracesOfTwoProcessesUnderOneTagStayApart(t *testing.T) {
 	b.Append(traceLine("a", 200, 'W', "System.err", "\tat com.second.Net.read(Net.java:20)"))
 	b.Append(traceLine("a", 100, 'W', "System.err", "\tat com.first.Main.main(Main.java:5)"))
 
-	entries := b.View(Filter{})
+	entries := b.View({})
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries, want 2: %+v", len(entries), entries)
 	}
@@ -551,7 +551,7 @@ func TestTracesOfTwoProcessesUnderOneTagStayApart(t *testing.T) {
 	if len(second.Frames) != 1 || !strings.Contains(second.Frames[0], "com.second") {
 		t.Errorf("second app's frames = %q", second.Frames)
 	}
-	if got := b.View(Filter{PIDs: []int{200}, Text: "com.first"}); len(got) != 0 {
+	if got := b.View({PIDs: []int{200}, Text: "com.first"}); len(got) != 0 {
 		t.Errorf("pid:200 shows the first app's frames: %+v", got)
 	}
 }
@@ -565,7 +565,7 @@ func TestUnmuteDoesNotFoldOntoAnyProcessPreMuteTrace(t *testing.T) {
 	b.SetMuted("a", false)
 	b.Append(traceLine("a", 100, 'E', "T", "\tat late.One"))
 	b.Append(traceLine("a", 200, 'E', "T", "\tat late.Two"))
-	for _, e := range b.View(Filter{}) {
+	for _, e := range b.View({}) {
 		if e.IsTrace() {
 			t.Errorf("%q took a frame logged after the mute: %q", e.Line.Text, e.Frames)
 		}

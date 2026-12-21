@@ -161,7 +161,7 @@ func TestQRCodeThatCannotBeMadeIsReported(t *testing.T) {
 		want    string
 	}{
 		{"no secret", func() (fleet.QRPairing, error) {
-			return fleet.QRPairing{}, errors.New("generate pairing secret: no entropy")
+			return {}, errors.New("generate pairing secret: no entropy")
 		}, "generate pairing secret: no entropy"},
 		// Longer than the largest QR code holds.
 		{"no code", func() (fleet.QRPairing, error) {

@@ -66,7 +66,7 @@ type source struct {
 	pid    int
 }
 
-func sourceOf(line fleet.Line) source { return source{line.Serial, line.PID} }
+func sourceOf(line fleet.Line) source { return {line.Serial, line.PID} }
 
 // New returns a Buffer holding at most max entries.
 func New(max int) *Buffer {

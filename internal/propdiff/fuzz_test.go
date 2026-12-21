@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 )
 
@@ -19,7 +18,7 @@ import (
 func fuzzFleet(spec string) []fleet.PropsResult {
 	results := make([]fleet.PropsResult, 4)
 	for i := range results {
-		results[i].Device = adb.Device{Serial: fmt.Sprintf("dev%d", i), State: "device"}
+		results[i].Device = {Serial: fmt.Sprintf("dev%d", i), State: "device"}
 		results[i].Props = map[string]string{}
 	}
 	for _, line := range strings.Split(spec, "\n") {

@@ -141,8 +141,8 @@ func TestParseLine(t *testing.T) {
 
 func TestEmitDropsWhenFull(t *testing.T) {
 	f := New(nil, 1)
-	f.emit(Line{Serial: "a"})
-	f.emit(Line{Serial: "b"})
+	f.emit({Serial: "a"})
+	f.emit({Serial: "b"})
 
 	if got := f.Dropped(); got != 1 {
 		t.Errorf("Dropped() = %d, want 1", got)

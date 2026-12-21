@@ -10,7 +10,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
-	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 )
 
 // A Pixel on wireless debugging is listed under its mDNS name, which is far
@@ -103,7 +102,7 @@ func TestShotBarWithoutRoomForTheFile(t *testing.T) {
 	m.shots = map[string]shotStatus{"FAKE10SERIAL01": {
 		started:  time.Now(),
 		finished: time.Now(),
-		shot:     fleet.Shot{Path: "/x/Pixel_10_FAKE10SERIAL01_20261216-031500.png", Width: 1080, Height: 2424, Bytes: 4 << 20},
+		shot:     {Path: "/x/Pixel_10_FAKE10SERIAL01_20261216-031500.png", Width: 1080, Height: 2424, Bytes: 4 << 20},
 	}}
 	bar := ansi.Strip(m.shotBar())
 	if strings.Contains(bar, "│    │") || strings.Count(bar, "│") != 1 {

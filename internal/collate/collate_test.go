@@ -16,9 +16,9 @@ import (
 
 func ran(serial string, code int, stdout string, d time.Duration) fleet.ShellResult {
 	return fleet.ShellResult{
-		Device:   adb.Device{Serial: serial, State: "device"},
+		Device:   {Serial: serial, State: "device"},
 		Ran:      true,
-		Result:   adb.ShellResult{Exited: true, ExitCode: code, Stdout: text(stdout)},
+		Result:   {Exited: true, ExitCode: code, Stdout: text(stdout)},
 		Duration: d,
 	}
 }
@@ -36,7 +36,7 @@ func fixture() []fleet.ShellResult {
 	bad.Result.Stderr = text("getprop: not found\n")
 	return []fleet.ShellResult{
 		ran("R5CT30", 0, "36\n", 210*time.Millisecond),
-		{Device: adb.Device{Serial: "ZY22", State: "unauthorized"}, Err: errors.New("unauthorized")},
+		{Device: {Serial: "ZY22", State: "unauthorized"}, Err: errors.New("unauthorized")},
 		dropped,
 		ran("emulator-5554", 0, "36\n", 180*time.Millisecond),
 		bad,
@@ -74,7 +74,7 @@ func TestGroupsSplitOnExitStatus(t *testing.T) {
 }
 
 func TestCanceled(t *testing.T) {
-	res := fleet.ShellResult{Device: adb.Device{Serial: "a", State: "device"}, Err: fmt.Errorf("adb -s a shell: %w", context.Canceled)}
+	res := fleet.ShellResult{Device: {Serial: "a", State: "device"}, Err: fmt.Errorf("adb -s a shell: %w", context.Canceled)}
 	r := Build("x", []fleet.ShellResult{res}, 0)
 	if r.Devices[0].Outcome != Canceled || r.Summary.NotOK() != 1 || r.Summary.Reached() != 0 {
 		t.Errorf("report = %+v", r)

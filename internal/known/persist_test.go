@@ -23,14 +23,14 @@ func TestConcurrentWritesKeepEveryChange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Remember(Device{DeviceID: "gone", Addr: "10.0.0.9:5555"}); err != nil {
+		if err := store.Remember({DeviceID: "gone", Addr: "10.0.0.9:5555"}); err != nil {
 			t.Fatal(err)
 		}
 
 		var wg sync.WaitGroup
 		for i := range writers {
 			wg.Go(func() {
-				if err := store.Remember(Device{DeviceID: fmt.Sprintf("D%02d", i), Addr: "10.0.0.1:5555"}); err != nil {
+				if err := store.Remember({DeviceID: fmt.Sprintf("D%02d", i), Addr: "10.0.0.1:5555"}); err != nil {
 					t.Error(err)
 				}
 			})
@@ -70,7 +70,7 @@ func TestSaveFailureKeepsStoreIntact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Remember(Device{DeviceID: "A", Addr: "10.0.0.1:1"}); err != nil {
+	if err := store.Remember({DeviceID: "A", Addr: "10.0.0.1:1"}); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(path)
@@ -83,7 +83,7 @@ func TestSaveFailureKeepsStoreIntact(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	if err := store.Remember(Device{DeviceID: "B", Addr: "10.0.0.2:2"}); err == nil {
+	if err := store.Remember({DeviceID: "B", Addr: "10.0.0.2:2"}); err == nil {
 		t.Fatal("Remember into a read-only directory succeeded")
 	}
 	if got := len(store.List()); got != 2 {
@@ -146,7 +146,7 @@ func TestListTiesBreakByDeviceID(t *testing.T) {
 	store, _ := Load("")
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	for _, id := range []string{"c", "a", "b"} {
-		if err := store.Remember(Device{DeviceID: id, LastConnected: at}); err != nil {
+		if err := store.Remember({DeviceID: id, LastConnected: at}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -162,7 +162,7 @@ func TestListTiesBreakByDeviceID(t *testing.T) {
 func TestRememberStampsZeroTime(t *testing.T) {
 	store, _ := Load("") // no path: in memory only, save is a no-op
 	before := time.Now()
-	if err := store.Remember(Device{DeviceID: "A"}); err != nil {
+	if err := store.Remember({DeviceID: "A"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := store.List()[0].LastConnected; got.Before(before) {

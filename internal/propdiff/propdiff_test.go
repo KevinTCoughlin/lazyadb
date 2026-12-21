@@ -7,14 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 )
 
 func fixture() []fleet.PropsResult {
 	return []fleet.PropsResult{
 		{
-			Device: adb.Device{Serial: "R5CT30", State: "device", Model: "SM_S908B"},
+			Device: {Serial: "R5CT30", State: "device", Model: "SM_S908B"},
 			Props: map[string]string{
 				"ro.build.version.sdk":   "34",
 				"ro.product.cpu.abi":     "arm64-v8a",
@@ -26,11 +25,11 @@ func fixture() []fleet.PropsResult {
 			},
 		},
 		{
-			Device: adb.Device{Serial: "ZY22", State: "unauthorized"},
+			Device: {Serial: "ZY22", State: "unauthorized"},
 			Err:    errors.New("unauthorized"),
 		},
 		{
-			Device: adb.Device{Serial: "emulator-5554", State: "device", Model: "sdk_gphone64_x86_64"},
+			Device: {Serial: "emulator-5554", State: "device", Model: "sdk_gphone64_x86_64"},
 			Props: map[string]string{
 				"ro.build.version.sdk":   "35",
 				"ro.product.cpu.abi":     "arm64-v8a",

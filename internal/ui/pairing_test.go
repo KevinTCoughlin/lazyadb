@@ -108,7 +108,7 @@ func TestEmptyPairPanelDistinguishesNeverPairedFromUnreachable(t *testing.T) {
 		t.Errorf("empty store should read as never paired:\n%s", view)
 	}
 
-	if err := store.Remember(known.Device{DeviceID: "DEV1", Addr: "10.0.0.5:1", Label: "Pixel 5"}); err != nil {
+	if err := store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:1", Label: "Pixel 5"}); err != nil {
 		t.Fatal(err)
 	}
 	view = pairModel(t, store).pairPanelView(100, 28)
@@ -127,7 +127,7 @@ func TestForgetKnownRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Remember(known.Device{DeviceID: "DEV1", Addr: "10.0.0.5:1"}); err != nil {
+	if err := store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:1"}); err != nil {
 		t.Fatal(err)
 	}
 	m := pairModel(t, store)
@@ -154,7 +154,7 @@ func TestForgetThatCannotBeSavedIsReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Remember(known.Device{DeviceID: "DEV1", Addr: "10.0.0.5:1", Label: "Tablet"}); err != nil {
+	if err := store.Remember({DeviceID: "DEV1", Addr: "10.0.0.5:1", Label: "Tablet"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(dir, 0o500); err != nil {
@@ -182,7 +182,7 @@ func TestForgetThatCannotBeSavedIsReported(t *testing.T) {
 func TestForgetWithoutAStore(t *testing.T) {
 	t.Parallel()
 	m := pairModel(t, nil)
-	msg := m.forget(known.Device{DeviceID: "DEV1"})()
+	msg := m.forget({DeviceID: "DEV1"})()
 	if got, ok := msg.(forgetMsg); !ok || got.err != nil || got.deviceID != "DEV1" {
 		t.Errorf("forget without a store = %#v", msg)
 	}

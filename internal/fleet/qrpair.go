@@ -45,11 +45,11 @@ type QRPairing struct {
 func NewQRPairing() (QRPairing, error) {
 	suffix, err := randomString(qrNameAlphabet, qrNameLen)
 	if err != nil {
-		return QRPairing{}, err
+		return {}, err
 	}
 	password, err := randomString(qrPasswordAlphabet, qrPasswordLen)
 	if err != nil {
-		return QRPairing{}, err
+		return {}, err
 	}
 	return QRPairing{Name: qrNamePrefix + suffix, Password: password}, nil
 }
@@ -115,15 +115,15 @@ func (f *Fleet) WaitForQRDevice(ctx context.Context, p QRPairing, timeout time.D
 		if !time.Now().Before(deadline) {
 			switch {
 			case lastErr != nil && !sawAny:
-				return adb.MDNSService{}, fmt.Errorf("no phone advertised %s within %s: %w", p.Name, timeout, lastErr)
+				return {}, fmt.Errorf("no phone advertised %s within %s: %w", p.Name, timeout, lastErr)
 			case !sawAny:
-				return adb.MDNSService{}, fmt.Errorf("no phone advertised %s within %s, and adb saw no mDNS services at all: %s", p.Name, timeout, mdnsHint)
+				return {}, fmt.Errorf("no phone advertised %s within %s, and adb saw no mDNS services at all: %s", p.Name, timeout, mdnsHint)
 			}
-			return adb.MDNSService{}, fmt.Errorf("no phone advertised %s within %s: scan the code from Wireless debugging → Pair device with QR code (Android 11+)", p.Name, timeout)
+			return {}, fmt.Errorf("no phone advertised %s within %s: scan the code from Wireless debugging → Pair device with QR code (Android 11+)", p.Name, timeout)
 		}
 		select {
 		case <-ctx.Done():
-			return adb.MDNSService{}, ctx.Err()
+			return {}, ctx.Err()
 		case <-time.After(qrPollInterval):
 		}
 	}
@@ -138,7 +138,7 @@ func matchQRService(services []adb.MDNSService, name string) (adb.MDNSService, b
 			return s, true
 		}
 	}
-	return adb.MDNSService{}, false
+	return {}, false
 }
 
 // PairQR runs a whole QR pairing: wait for the phone to advertise p.Name,
@@ -147,11 +147,11 @@ func matchQRService(services []adb.MDNSService, name string) (adb.MDNSService, b
 // same either way.
 func (f *Fleet) PairQR(ctx context.Context, p QRPairing, waitForScan, waitForConnect time.Duration) (PairResult, error) {
 	if err := f.CheckMDNS(ctx); err != nil {
-		return PairResult{}, err
+		return {}, err
 	}
 	svc, err := f.WaitForQRDevice(ctx, p, waitForScan)
 	if err != nil {
-		return PairResult{}, err
+		return {}, err
 	}
 	// The phone advertises under our random name, not its adb-<serial>-...
 	// identity, so the device-ID match in resolveConnectAddr misses and its

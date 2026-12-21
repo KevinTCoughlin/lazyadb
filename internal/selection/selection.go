@@ -96,7 +96,7 @@ func (s Selection) Pick(ctx context.Context, client *adb.Client, groupsPath stri
 			add(m.Device)
 		}
 		for _, serial := range r.Missing {
-			add(adb.Device{Serial: serial, State: NotAttached})
+			add({Serial: serial, State: NotAttached})
 		}
 	}
 	return picked, notes, nil
@@ -122,7 +122,7 @@ func Serials(devices []adb.Device, serials []string) []adb.Device {
 		seen[serial] = true
 		d, ok := bySerial[serial]
 		if !ok {
-			d = adb.Device{Serial: serial, State: NotAttached}
+			d = {Serial: serial, State: NotAttached}
 		}
 		selected = append(selected, d)
 	}
