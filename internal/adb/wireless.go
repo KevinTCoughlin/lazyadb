@@ -37,6 +37,9 @@ func (s MDNSService) Connectable() bool {
 // we match one to the other after a successful pair.
 func (s MDNSService) DeviceID() string {
 	parts := strings.Split(s.Name, "-")
+	if len(parts) >= 3 && parts[0] == "adb" {
+		return strings.Join(parts[1:len(parts)-1], "-")
+	}
 	if len(parts) >= 2 {
 		return parts[1]
 	}

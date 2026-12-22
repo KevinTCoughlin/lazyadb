@@ -45,6 +45,30 @@ garbage line with too few
 	}
 }
 
+// adb mDNS instance names follow "adb-<ro.serialno>-<random>". A serial that
+// contains hyphens (such as an emulator or vendor serial like "0123-4567")
+// must keep its full middle segment so distinct devices do not collide on the
+// prefix before the first hyphen.
+func TestMDNSServiceDeviceIDWithHyphenatedSerial(t *testing.T) {
+	cases := []struct {
+		name string
+		want string
+	}{
+		{"adb-39121FDJG004TC-vWgJpq", "39121FDJG004TC"},
+		{"adb-emulator-5554-vWgJpq", "emulator-5554"},
+		{"adb-emulator-5556-ZxQ1mn", "emulator-5556"},
+		{"adb-0123-4567-89ab-vWgJpq", "0123-4567-89ab"},
+		{"lazyadb-abc1234567", "abc1234567"},
+		{"plain", "plain"},
+	}
+	for _, tc := range cases {
+		svc := MDNSService{Name: tc.name}
+		if got := svc.DeviceID(); got != tc.want {
+			t.Errorf("MDNSService{Name: %q}.DeviceID() = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // Some adb releases end the service type with the dot of a full DNS name.
 // Compared as it was, such a service was neither pairable nor connectable,
 // and the pairing panel listed nothing.
