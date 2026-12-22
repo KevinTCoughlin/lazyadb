@@ -186,11 +186,11 @@ func (m Model) pair(addr, code string) tea.Cmd {
 	}
 }
 
-func (m Model) connect(addr string) tea.Cmd {
+func (m Model) connect(svc adb.MDNSService) tea.Cmd {
 	return func() tea.Msg {
-		out, err := m.fleet.Connect(m.ctx, addr)
+		out, err := m.fleet.Connect(m.ctx, svc.Addr)
 		return pairDoneMsg{
-			result: {ConnectAddr: addr, Connected: err == nil, Output: out},
+			result: {ConnectAddr: svc.Addr, DeviceID: svc.DeviceID(), Connected: err == nil, Output: out},
 			err:    err,
 		}
 	}
@@ -286,7 +286,7 @@ func (m Model) handlePairKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch row.kind {
 		case rowConnectable:
 			m.pairBusy = true
-			return m, m.connect(row.service.Addr)
+			return m, m.connect(row.service)
 		case rowKnown:
 			m.pairBusy = true
 			return m, m.connectKnown(row.device)

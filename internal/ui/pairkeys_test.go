@@ -379,6 +379,47 @@ func TestConnectAndDisconnectLiveRow(t *testing.T) {
 	}
 }
 
+func TestConnectLiveRowRemembersDeviceAndClearsUnreachable(t *testing.T) {
+	t.Parallel()
+	fake := newFakeADB(t)
+	fake.set("services", svcConnect)
+
+	// A known device whose port rotated since startup: connecting via its live
+	// mDNS row must persist the new address, refresh LastConnected while
+	// keeping its label, and clear the stale startup-unreachable failure.
+	old := time.Now().Add(-48 * time.Hour)
+	store := newStore(t, {DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5", LastConnected: old})
+	m := panelOver(t, fake, store)
+	m.unreachable = []fleet.ReconnectResult{
+		{
+			Device: known.Device{DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5"},
+			Addr:   "10.0.0.5:40000",
+			Err:    errors.New("failed to connect to '10.0.0.5:40000': Connection refused"),
+		},
+	}
+
+	m = key(t, m, "enter")
+	if m.pairErr != nil || m.pairResult == nil || !m.pairResult.Connected {
+		t.Fatalf("enter on connectable row: err=%v result=%+v", m.pairErr, m.pairResult)
+	}
+	got := store.List()
+	if len(got) != 1 || got[0].DeviceID != "LIVE" || got[0].Addr != "10.0.0.5:42137" || got[0].Label != "Pixel 5" || !got[0].LastConnected.After(old) {
+		t.Errorf("store = %+v, want LIVE updated to 10.0.0.5:42137 with refreshed LastConnected and Pixel 5 label", got)
+	}
+	if len(m.unreachable) != 0 {
+		t.Errorf("unreachable = %+v, want stale startup failure cleared after connecting via mDNS", m.unreachable)
+	}
+
+	// Connecting to a newly discovered mDNS device (e.g. paired outside
+	// lazyadb) must also record it in the known-devices store.
+	emptyStore := newStore(t)
+	m2 := panelOver(t, fake, emptyStore)
+	m2 = key(t, m2, "enter")
+	if got := emptyStore.List(); len(got) != 1 || got[0].DeviceID != "LIVE" || got[0].Addr != "10.0.0.5:42137" {
+		t.Errorf("emptyStore = %+v, want LIVE remembered at 10.0.0.5:42137", got)
+	}
+}
+
 func TestConnectKnownRow(t *testing.T) {
 	t.Parallel()
 	fake := newFakeADB(t)
