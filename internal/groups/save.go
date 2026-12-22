@@ -126,8 +126,14 @@ func Edit(path string, data []byte, name string, serials []string, notes []strin
 		}
 		return nil, fmt.Errorf("cannot rewrite the serials of group %q in %s safely; edit it by hand", name, path)
 	}
-	// No serials yet (a rules-only group): add the line under the header.
-	out := splice(lines, header, header, replacement)
+	// No serials yet (a rules-only or empty group): add the line under the
+	// header. When the header is at EOF without a trailing newline, terminate
+	// it first so the inserted line is not concatenated onto the header.
+	insert := replacement
+	if !strings.HasSuffix(lines[header-1], "\n") {
+		insert = nl + insert
+	}
+	out := splice(lines, header, header, insert)
 	if err := check(path, out, want); err != nil {
 		return nil, fmt.Errorf("cannot add serials to group %q in %s safely (%v); edit it by hand", name, path, err)
 	}

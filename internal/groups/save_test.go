@@ -326,3 +326,41 @@ func TestEditReplaceAfterByteOrderMark(t *testing.T) {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }
+
+// A header-only group at EOF with no trailing newline must still get its
+// serials line on a new line rather than concatenated onto the header.
+func TestEditReplaceHeaderOnlyWithoutTrailingNewline(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "lf",
+			in:   "[groups.lab]",
+			want: "[groups.lab]\nserials = [\"A1\"]\n",
+		},
+		{
+			name: "crlf",
+			in:   "# header\r\n[groups.lab]",
+			want: "# header\r\n[groups.lab]\r\nserials = [\"A1\"]\r\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := Edit("g.toml", []byte(tc.in), "lab", []string{"A1"}, nil, true)
+			if err != nil {
+				t.Fatalf("Edit() error = %v", err)
+			}
+			if string(out) != tc.want {
+				t.Errorf("got %q, want %q", out, tc.want)
+			}
+			cfg, err := Parse("g.toml", out)
+			if err != nil {
+				t.Fatalf("Parse() error = %v", err)
+			}
+			if !slices.Equal(cfg.Groups["lab"].Serials, []string{"A1"}) {
+				t.Errorf("lab serials = %q, want [A1]", cfg.Groups["lab"].Serials)
+			}
+		})
+	}
+}
