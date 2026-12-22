@@ -532,8 +532,29 @@ func (m Model) scopeTargets() []string {
 	return serials
 }
 
+func (m Model) installRefused() error {
+	// A second run would replace the first on screen, leaving it
+	// installing out of reach of esc and racing the new one.
+	if m.install != nil && !m.installComplete() {
+		return errInstallRunning
+	}
+	if m.shotsRunning() {
+		return errShotRunning
+	}
+	if scope, ok := m.groupScope(); ok && scope.pending > 0 {
+		return errGroupPending
+	}
+	if len(m.scopeTargets()) == 0 {
+		return errNoTargets
+	}
+	return nil
+}
+
 func (m Model) startInstall(apk string) (Model, tea.Cmd) {
-	m.installErr = nil
+	m.installErr = m.installRefused()
+	if m.installErr != nil {
+		return m, nil
+	}
 	run, err := m.fleet.Install(m.ctx, apk, m.scopeTargets(), m.installOpts, m.installJobs)
 	if err != nil {
 		m.installErr = err
@@ -650,26 +671,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.openPrompt(modeFilter)
 		m.input.SetValue(m.filter)
 	case "i":
-		// A second run would replace the first on screen, leaving it
-		// installing out of reach of esc and racing the new one.
-		if m.install != nil && !m.installComplete() {
-			m.installErr = errInstallRunning
-			return m, nil
-		}
-		if m.shotsRunning() {
-			m.installErr = errShotRunning
-			return m, nil
-		}
-		if scope, ok := m.groupScope(); ok && scope.pending > 0 {
-			m.installErr = errGroupPending
-			return m, nil
-		}
-		if len(m.scopeTargets()) == 0 {
-			m.installErr = errNoTargets
+		if m.installErr = m.installRefused(); m.installErr != nil {
 			return m, nil
 		}
 		m = m.openPrompt(modeInstallPrompt)
-		m.installErr = nil
 	case "s":
 		return m.openShotPrompt(), nil
 	case "w":
