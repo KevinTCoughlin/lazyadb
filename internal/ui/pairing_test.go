@@ -187,3 +187,41 @@ func TestForgetWithoutAStore(t *testing.T) {
 		t.Errorf("forget without a store = %#v", msg)
 	}
 }
+
+// Navigating past the visible rows in the pairing panel must scroll the list
+// to keep the selected row on screen, and a short terminal must still show at
+// least the selected row rather than hiding every row behind "… N more".
+func TestPairRowListKeepsSelectedRowVisible(t *testing.T) {
+	t.Parallel()
+	store, err := known.Load(filepath.Join(t.TempDir(), "known.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	for i := range 8 {
+		if err := store.Remember(known.Device{
+			DeviceID:      "DEV" + string(rune('A'+i)),
+			Addr:          "10.0.0." + string(rune('1'+i)) + ":5555",
+			Label:         "Phone-" + string(rune('A'+i)),
+			LastConnected: base.Add(time.Duration(8-i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := pairModel(t, store)
+	m.pairSelected = 7
+	// In a 10-row panel (height-6 = 4 rows), row 7 must scroll into view.
+	view := ansi.Strip(m.pairRowList(m.pairRows(), 100, 10))
+	if !strings.Contains(view, "▸ ") || !strings.Contains(view, "Phone-H") {
+		t.Errorf("selected row Phone-H hidden when scrolled down:\n%s", view)
+	}
+
+	// In a short terminal with no mDNS services (pairPanelView passes height-3),
+	// height-6 <= 0 must still show at least the selected row.
+	m.pairSelected = 0
+	shortView := ansi.Strip(m.pairPanelView(100, 8))
+	if !strings.Contains(shortView, "▸ ") || !strings.Contains(shortView, "Phone-A") {
+		t.Errorf("short pairing panel hid the selected row:\n%s", shortView)
+	}
+}

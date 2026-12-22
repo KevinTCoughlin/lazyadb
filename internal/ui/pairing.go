@@ -362,13 +362,20 @@ func (m Model) pairRowList(rows []pairRow, width, height int) string {
 	lastGroup := pairRowKind(-1)
 	now := time.Now()
 
-	limit := height - 6
-	for i, row := range rows {
-		if i >= limit {
-			b.WriteString(dimStyle.Render(fmt.Sprintf("… %d more", len(rows)-i)))
-			break
-		}
+	limit := max(1, height-6)
+	start := 0
+	if len(rows) > limit {
+		selected := min(max(m.pairSelected, 0), len(rows)-1)
+		start = min(max(selected-limit+1, 0), len(rows)-limit)
+	}
+	end := min(len(rows), start+limit)
 
+	if start > 0 {
+		b.WriteString(dimStyle.Render(fmt.Sprintf("… %d above", start)))
+		b.WriteString("\n")
+	}
+	for i := start; i < end; i++ {
+		row := rows[i]
 		if row.kind != lastGroup {
 			if lastGroup != -1 {
 				b.WriteString("\n")
@@ -384,6 +391,9 @@ func (m Model) pairRowList(rows []pairRow, width, height int) string {
 		}
 		b.WriteString(style.Render(marker + truncate(m.pairRowText(row, now), width-6)))
 		b.WriteString("\n")
+	}
+	if remaining := len(rows) - end; remaining > 0 {
+		b.WriteString(dimStyle.Render(fmt.Sprintf("… %d more", remaining)))
 	}
 	return b.String()
 }
