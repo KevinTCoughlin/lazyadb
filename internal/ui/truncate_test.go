@@ -3,11 +3,15 @@ package ui
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
+	"github.com/kevintcoughlin/lazyadb/internal/known"
 )
 
 // truncateCases are labels and log text that come from devices: model names,
@@ -153,5 +157,53 @@ func TestRenderEntryFitsViewportWidth(t *testing.T) {
 	}
 	if got := truncateStyled(dimStyle.Render("hello"), -4); got != "" {
 		t.Errorf("truncateStyled(..., -4) = %q, want empty", got)
+	}
+}
+
+func TestDeviceColumnAlignmentWithWideLabels(t *testing.T) {
+	t.Parallel()
+
+	m := modelWithLines(t, 0)
+	m.devices = []adb.Device{
+		{Serial: "s1", State: "device", Model: "Pixel 8"},
+		{Serial: "s2", State: "device", Model: "测试设备一号"},
+		{Serial: "s3", State: "device", Model: "📱 Phone"},
+	}
+
+	// In the merged log, the device column must always take 10 terminal cells
+	// so the level column ("I") starts at cell 11 regardless of wide runes.
+	for _, d := range m.devices {
+		got := ansi.Strip(m.renderLine(fleet.Line{Serial: d.Serial, Level: 'I', Text: "ready"}, 80))
+		before, _, ok := strings.Cut(got, "I ready")
+		if !ok {
+			t.Fatalf("%s: rendered line %q missing level and text", d.Serial, got)
+		}
+		if w := ansi.StringWidth(before); w != 11 {
+			t.Errorf("%s (%q): prefix before level is %d cells wide (%q), want 11", d.Serial, d.Model, w, before)
+		}
+	}
+
+	// In the pairing panel's known-devices section, the 16-cell label column
+	// must align the status column across ASCII and wide labels.
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	m.devices = []adb.Device{{Serial: "10.0.0.1:5555", State: "device"}}
+	for _, label := range []string{"Pixel 8", "测试设备", "📱 Tablet"} {
+		row := pairRow{
+			kind: rowKnown,
+			device: known.Device{
+				DeviceID: "id-1",
+				Addr:     "10.0.0.1:5555",
+				Label:    label,
+			},
+		}
+		got := m.pairRowText(row, now)
+		before, _, ok := strings.Cut(got, "attached")
+		if !ok {
+			t.Fatalf("label %q: pairRowText = %q missing status", label, got)
+		}
+		// 22 (addr) + 1 (space) + 16 (label) + 1 (space) = 40 cells.
+		if w := ansi.StringWidth(before); w != 40 {
+			t.Errorf("label %q: prefix before status is %d cells wide (%q), want 40", label, w, before)
+		}
 	}
 }
