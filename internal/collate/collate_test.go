@@ -146,6 +146,69 @@ func TestWriteTextOneGroupTruncatedAndBinary(t *testing.T) {
 	}
 }
 
+func TestWriteTextUnreachablePreservesBinaryAndTruncatedStderr(t *testing.T) {
+	// Binary stderr on a dropped device has empty Text; WriteText must still
+	// emit the group block rather than treating "" as already shown in Error.
+	binDropped := ran("bin-drop", 0, "", 100*time.Millisecond)
+	binDropped.Result.Exited = false
+	binDropped.Result.Stderr = adb.Output{Binary: true, Bytes: 12, Kept: 12, SHA256: "deadbeef"}
+	binDropped.Err = errors.New("adb -s bin-drop shell: exit status 1")
+
+	var buf bytes.Buffer
+	if err := Build("x", []fleet.ShellResult{binDropped}, 0).WriteText(&buf, "-max-output"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"==> bin-drop (unreachable, partial output) <==\n",
+		"[stderr]\n",
+		"[binary output: 12 bytes, sha256 deadbeef]\n",
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("binary stderr dropped; missing %q in:\n%s", want, buf.String())
+		}
+	}
+
+	// Truncated stderr whose kept prefix appears in Error must still print the
+	// group block so the truncation notice and byte counts are not lost.
+	truncDropped := ran("trunc-drop", 0, "", 100*time.Millisecond)
+	truncDropped.Result.Exited = false
+	truncDropped.Result.Stderr = adb.Output{Text: "boom", Bytes: 5000, Kept: 4}
+	truncDropped.Err = errors.New("adb -s trunc-drop shell: exit status 1: boom")
+
+	buf.Reset()
+	if err := Build("x", []fleet.ShellResult{truncDropped}, 0).WriteText(&buf, "-max-output"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"==> trunc-drop (unreachable, partial output) <==\n",
+		"[stderr]\n",
+		"[... truncated: showing the first 4 of 5000 bytes; raise -max-output to see more]\n",
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("truncated stderr dropped; missing %q in:\n%s", want, buf.String())
+		}
+	}
+
+	// Complete single-line adb error stderr and empty stderr on unreachable
+	// devices stay suppressed because the device table already carries the error.
+	adbErr := ran("adb-err", 0, "", 100*time.Millisecond)
+	adbErr.Result.Exited = false
+	adbErr.Result.Stderr = text("error: closed\n")
+	adbErr.Err = errors.New("adb -s adb-err shell: exit status 1: error: closed")
+
+	emptyErr := ran("empty-err", 0, "", 100*time.Millisecond)
+	emptyErr.Result.Exited = false
+	emptyErr.Err = errors.New("adb -s empty-err shell: exit status 1")
+
+	buf.Reset()
+	if err := Build("x", []fleet.ShellResult{adbErr, emptyErr}, 0).WriteText(&buf, "-max-output"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "==> ") {
+		t.Errorf("expected redundant unreachable blocks to stay suppressed:\n%s", buf.String())
+	}
+}
+
 func TestWriteJSON(t *testing.T) {
 	var buf bytes.Buffer
 	if err := Build("getprop ro.build.version.sdk", fixture(), 2*time.Second).WriteJSON(&buf); err != nil {

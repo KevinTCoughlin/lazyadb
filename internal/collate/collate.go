@@ -274,7 +274,7 @@ func (r Report) WriteText(w io.Writer, maxOutputFlag string) error {
 
 	for _, g := range r.Groups {
 		d := r.Devices[g.first]
-		if d.Outcome == Unreachable && d.Stdout.empty() && strings.Contains(d.Error, strings.TrimSpace(d.Stderr.Text)) {
+		if d.Outcome == Unreachable && d.Stdout.empty() && stderrShownInError(d) {
 			// All it printed was adb's own complaint, which the device
 			// table already shows.
 			continue
@@ -314,6 +314,21 @@ func status(d Device) string {
 	default:
 		return string(d.Outcome)
 	}
+}
+
+// stderrShownInError reports whether d.Stderr carries nothing beyond what
+// d.Error already shows in the device table. Binary or truncated stderr
+// always needs its own group block so the hash or truncation notice is not
+// dropped.
+func stderrShownInError(d Device) bool {
+	if d.Stderr.empty() {
+		return true
+	}
+	if d.Stderr.Binary || d.Stderr.Truncated {
+		return false
+	}
+	trimmed := strings.TrimSpace(d.Stderr.Text)
+	return trimmed != "" && strings.Contains(d.Error, trimmed)
 }
 
 func writeStream(tw *textWriter, s *Stream, maxOutputFlag string) {
