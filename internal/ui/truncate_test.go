@@ -99,3 +99,59 @@ func TestExpandedTraceWithWideTextFitsTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderEntryFitsViewportWidth(t *testing.T) {
+	t.Parallel()
+
+	m := sized(modelWithLines(t, 0), 80, 24)
+	m = update(m, devices("FAKE10SERIAL01"))
+	next, _ := m.Update(linesMsg{
+		{Serial: "FAKE10SERIAL01", Level: 'I', Tag: "ActivityManager", PID: 1234, Text: strings.Repeat("abcdefghij", 12)},
+		{Serial: "FAKE10SERIAL01", Level: 'E', Tag: "AndroidRuntime", PID: 1234, Text: "java.lang.IllegalStateException: " + strings.Repeat("x", 80)},
+		{Serial: "FAKE10SERIAL01", Level: 'E', Tag: "AndroidRuntime", PID: 1234, Text: "\tat com.example.MainActivity.onCreate(MainActivity.kt:42)"},
+		{Serial: "FAKE10SERIAL01", Level: 'E', Tag: "AndroidRuntime", PID: 1234, Text: "\tat android.app.Activity.performCreate(Activity.java:8000)"},
+	})
+	m = next.(Model)
+	entries := m.visibleEntries()
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want 2", len(entries))
+	}
+
+	// Focused log lines prepend a 1-cell cursor/gutter ("▸" or " "); the
+	// rendered row must still fit within width instead of overflowing by 1 cell.
+	m.logFocus = true
+	for _, width := range []int{44, 24, 16, 12, 6} {
+		for _, selected := range []bool{false, true} {
+			for i, entry := range entries {
+				got := m.renderEntry(entry, width, selected)
+				if w := lipgloss.Width(got); w > width {
+					t.Errorf("entry %d (width=%d, selected=%v): rendered %d cells > %d: %q", i, width, selected, w, width, got)
+				}
+			}
+		}
+	}
+
+	// On a narrow terminal (vp.Width <= 16), a folded trace must still show its
+	// frame count instead of failing to truncate and clipping the badge off.
+	narrow := sized(m, 34, 12)
+	if !strings.Contains(narrow.View(), "▸ 2 frames") {
+		t.Errorf("narrow terminal clipped folded trace badge:\n%s", narrow.View())
+	}
+
+	// Expanded trace frames must also stay within narrow viewport widths.
+	entries[1].Expanded = true
+	for _, width := range []int{44, 16, 13, 8} {
+		got := m.renderLogRow(entries[1], 1, width, false)
+		if w := lipgloss.Width(got); w > width {
+			t.Errorf("expanded frame (width=%d): rendered %d cells > %d: %q", width, w, width, got)
+		}
+	}
+
+	// truncateStyled with non-positive width must return empty, matching truncate.
+	if got := truncateStyled(dimStyle.Render("hello"), 0); got != "" {
+		t.Errorf("truncateStyled(..., 0) = %q, want empty", got)
+	}
+	if got := truncateStyled(dimStyle.Render("hello"), -4); got != "" {
+		t.Errorf("truncateStyled(..., -4) = %q, want empty", got)
+	}
+}
