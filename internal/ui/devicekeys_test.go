@@ -476,9 +476,10 @@ func TestInstallFanOutOnScreen(t *testing.T) {
 			t.Errorf("panel lacks %q:\n%s", want, panel)
 		}
 	}
-	// bad-1 is selected: the bar spells out the full failure.
+	// bad-1 is selected: the bar spells out the full failure alongside Escape.
+	m = sized(m, 140, 30)
 	bar := ansi.Strip(m.statusBar())
-	if !strings.Contains(bar, "install app.apk  2/3  1 failed") || !strings.Contains(bar, "INSTALL_FAILED_INSUFFICIENT_STORAGE") {
+	if !strings.Contains(bar, "install app.apk  2/3  1 failed") || !strings.Contains(bar, "INSTALL_FAILED_INSUFFICIENT_STORAGE") || !strings.Contains(bar, "esc: cancel") {
 		t.Errorf("bar on the failed row = %q", bar)
 	}
 	m = press(m, "j") // ok-1

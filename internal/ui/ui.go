@@ -1420,20 +1420,33 @@ func (m Model) statusBar() string {
 	}
 	if m.install != nil {
 		done, failed, total := m.install.Tally()
-		state := fmt.Sprintf("install %s  %d/%d", filepath.Base(m.install.APK), done, total)
+		tally := fmt.Sprintf("%d/%d", done, total)
 		if failed > 0 {
-			state += fmt.Sprintf("  %d failed", failed)
+			tally += fmt.Sprintf("  %d failed", failed)
 		}
+		state := fmt.Sprintf("install %s  %s", filepath.Base(m.install.APK), tally)
 		hint := "esc: cancel"
 		if done == total {
 			hint = "esc: dismiss"
 		}
+		const sep = "  │  "
+		style := statusStyle
+		room := m.width - style.GetHorizontalPadding() - lipgloss.Width(sep+hint)
 		// The panel only has room for a reason code, so the status bar shows
-		// the selected device's failure in full.
+		// the selected device's failure in full without crowding out Escape.
 		if detail := m.selectedFailure(); detail != "" {
-			return errorStyle.Render(state + "  │  " + truncate(oneLine(detail), m.width-lipgloss.Width(state)-8))
+			style = errorStyle
+			if detail = truncate(oneLine(detail), room-lipgloss.Width(state+sep)); detail != "" && detail != "…" {
+				return style.Render(state + sep + detail + sep + hint)
+			}
 		}
-		return statusStyle.Render(state + "  │  " + hint)
+		// Drop the APK name before giving up the tally or the Escape hint.
+		for _, summary := range []string{state, "install " + tally, tally} {
+			if lipgloss.Width(summary) <= room {
+				return style.Render(summary + sep + hint)
+			}
+		}
+		return style.Render(hint)
 	}
 
 	state := fmt.Sprintf("%d device(s)", len(m.devices))
