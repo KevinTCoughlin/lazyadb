@@ -1243,7 +1243,14 @@ func (m Model) renderLogRow(entry *logbuf.Entry, k, width int, selected bool) st
 	if k == 0 {
 		return m.renderEntry(entry, width, selected)
 	}
-	return dimStyle.Render("             " + truncate(entry.Frames[k-1], width-14))
+	if width <= 0 {
+		return ""
+	}
+	const indent = "             "
+	if width <= len(indent) {
+		return dimStyle.Render(truncate(entry.Frames[k-1], width))
+	}
+	return dimStyle.Render(indent + truncate(entry.Frames[k-1], width-len(indent)-1))
 }
 
 // refreshLogView re-renders the log into the viewport. Called whenever the
@@ -1345,22 +1352,36 @@ func (m Model) logSelection(count int) int {
 }
 
 func (m Model) renderEntry(entry *logbuf.Entry, width int, selected bool) string {
-	rendered := m.renderLine(entry.Line, width)
+	if width <= 0 {
+		return ""
+	}
+	prefix := ""
+	avail := width
+	if selected {
+		prefix = selectedStyle.Render("▸")
+		avail--
+	} else if m.logFocus {
+		prefix = " "
+		avail--
+	}
+	if avail <= 0 {
+		return prefix
+	}
+	rendered := m.renderLine(entry.Line, avail)
 	if entry.IsTrace() && !entry.Expanded {
 		label := "frames"
 		if len(entry.Frames) == 1 {
 			label = "frame"
 		}
-		rendered = truncateStyled(rendered, width-16) +
-			dimStyle.Render(fmt.Sprintf("  ▸ %d %s", len(entry.Frames), label))
+		badgeText := fmt.Sprintf("▸ %d %s", len(entry.Frames), label)
+		fullBadge := dimStyle.Render("  " + badgeText)
+		if badgeWidth := lipgloss.Width(fullBadge); badgeWidth < avail {
+			rendered = truncateStyled(rendered, avail-badgeWidth) + fullBadge
+		} else {
+			rendered = truncateStyled(dimStyle.Render(badgeText), avail)
+		}
 	}
-	if selected {
-		return selectedStyle.Render("▸") + rendered
-	}
-	if m.logFocus {
-		return " " + rendered
-	}
-	return rendered
+	return prefix + rendered
 }
 
 func (m Model) renderLine(line fleet.Line, width int) string {
@@ -1613,7 +1634,10 @@ const clipBytesPerCell = 16
 // truncateStyled trims a string that already carries ANSI styling, which
 // lipgloss measures correctly but plain slicing would corrupt.
 func truncateStyled(s string, width int) string {
-	if width <= 0 || lipgloss.Width(s) <= width {
+	if width <= 0 {
+		return ""
+	}
+	if lipgloss.Width(s) <= width {
 		return s
 	}
 	// Cutting and measuring can disagree by a cell over a lone variation
