@@ -1371,7 +1371,7 @@ func (m Model) renderLine(line fleet.Line, width int) string {
 	// The device column is what makes a merged fleet log readable; each
 	// device gets a stable color derived from its position in the list.
 	device := truncate(m.labelFor(line.Serial), 10)
-	col := deviceStyle(m.indexOf(line.Serial)).Render(fmt.Sprintf("%-10s", device))
+	col := deviceStyle(m.indexOf(line.Serial)).Render(padRight(device, 10))
 	level := levelStyle(line.Level).Render(string(levelRune(line.Level)))
 
 	// A tab has no fixed width, so lipgloss counts it as zero columns and a
@@ -1591,6 +1591,16 @@ func truncate(s string, width int) string {
 		return ""
 	}
 	return ansi.Truncate(s, width, "…")
+}
+
+// padRight pads s on the right with spaces to at least width terminal cells.
+// Unlike fmt.Sprintf("%-Ns", s), which counts runes, wide characters such as
+// 测 or 📱 count as two cells so columns stay aligned across devices.
+func padRight(s string, width int) string {
+	if pad := width - ansi.StringWidth(s); pad > 0 {
+		return s + strings.Repeat(" ", pad)
+	}
+	return s
 }
 
 // clipText cuts unstyled text that may run far past width, a 64 KiB log

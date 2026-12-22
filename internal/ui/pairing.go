@@ -475,7 +475,7 @@ func (m Model) pairRowText(row pairRow, now time.Time) string {
 	if m.isAttached(d.Addr) {
 		seen = "attached"
 	}
-	return fmt.Sprintf("%-22s %-16s %s", addr, label, seen)
+	return padRight(addr, 22) + " " + padRight(label, 16) + " " + seen
 }
 
 func (m Model) isAttached(serial string) bool {
