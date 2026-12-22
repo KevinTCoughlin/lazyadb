@@ -380,8 +380,24 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case linesMsg:
 		if !m.paused {
+			// Eviction shifts filtered indices even when the selected line survives.
+			var anchor *logbuf.Entry
+			if m.logSel >= 0 && m.logs.Len()+len(msg) > maxBufferedLines {
+				entries := m.visibleEntries()
+				if sel := m.logSelection(len(entries)); sel >= 0 {
+					anchor = entries[sel]
+				}
+			}
 			for _, line := range msg {
 				m.logs.Append(line)
+			}
+			if anchor != nil {
+				entries := m.visibleEntries()
+				m.logSel = -1
+				if len(entries) > 0 {
+					// If the selection itself expired, show the oldest remaining line.
+					m.logSel = max(0, slices.Index(entries, anchor))
+				}
 			}
 			m = m.refreshLogView()
 		}

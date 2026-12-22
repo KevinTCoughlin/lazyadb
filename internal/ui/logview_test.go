@@ -179,3 +179,12 @@ func FuzzRenderLine(f *testing.F) {
 		}
 	})
 }
+
+func TestScrollSurvivesLogEviction(t *testing.T) {
+	m := press(press(modelWithLines(t, maxBufferedLines), "tab"), "k")
+	want := selectedText(m)
+	m = send(m, "a", "newest")
+	if got := selectedText(m); got != want {
+		t.Fatalf("selected %q, want %q", got, want)
+	}
+}
