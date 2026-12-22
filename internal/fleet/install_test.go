@@ -2,6 +2,8 @@ package fleet
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -158,5 +160,39 @@ func TestInstallConcurrencyLimit(t *testing.T) {
 
 	if done, failed, total := run.Tally(); done != 4 || total != 4 || failed != 0 {
 		t.Fatalf("Tally() = %d/%d done, %d failed; want 4/4, 0", done, total, failed)
+	}
+}
+
+func TestInstallCancelBeforeStartDoesNotEmitRunning(t *testing.T) {
+	f := New(adb.New(filepath.Join(t.TempDir(), "unused-adb")), 16)
+	apk := tempAPK(t)
+	serials := make([]string, 16)
+	for i := range serials {
+		serials[i] = fmt.Sprintf("dev-%02d", i)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for _, concurrency := range []int{0, 1} {
+		run, err := f.Install(ctx, apk, serials, adb.InstallOptions{}, concurrency)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for u := range run.Updates() {
+			if u.State == InstallRunning {
+				t.Errorf("concurrency=%d %s: emitted InstallRunning after cancel", concurrency, u.Serial)
+			}
+		}
+		for _, s := range run.Statuses() {
+			if s.State != InstallCancelled {
+				t.Errorf("concurrency=%d %s: state = %v, want cancelled", concurrency, s.Serial, s.State)
+			}
+			if !errors.Is(s.Err, context.Canceled) {
+				t.Errorf("concurrency=%d %s: err = %v, want context.Canceled", concurrency, s.Serial, s.Err)
+			}
+			if !s.Started.IsZero() || !s.Finished.IsZero() {
+				t.Errorf("concurrency=%d %s: Started=%v Finished=%v, want zero times when cancelled before start", concurrency, s.Serial, s.Started, s.Finished)
+			}
+		}
 	}
 }
