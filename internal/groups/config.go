@@ -291,16 +291,20 @@ var headerRE = regexp.MustCompile(`^\s*\[\s*groups\s*\.\s*("(?:[^"\\]|\\.)*"|'[^
 
 // headerLine is the 1-based line of the [groups.NAME] header, or 0.
 func headerLine(lines []string, name string) int {
+	var st tomlState
 	for i, line := range lines {
 		if i == 0 {
 			// A byte order mark, which some Windows editors write, is not
 			// part of the first line's text.
 			line = strings.TrimPrefix(line, "\ufeff")
 		}
-		m := headerRE.FindStringSubmatch(strings.TrimRight(line, "\r"))
-		if m != nil && unquoteKey(m[1]) == name {
-			return i + 1
+		if !st.inValue() {
+			m := headerRE.FindStringSubmatch(strings.TrimRight(line, "\r"))
+			if m != nil && unquoteKey(m[1]) == name {
+				return i + 1
+			}
 		}
+		st.advance(line)
 	}
 	return 0
 }

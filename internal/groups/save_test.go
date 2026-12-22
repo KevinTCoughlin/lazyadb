@@ -364,3 +364,68 @@ func TestEditReplaceHeaderOnlyWithoutTrailingNewline(t *testing.T) {
 		})
 	}
 }
+
+func TestEditReplacePreservesNotesOrder(t *testing.T) {
+	in := "[groups.lab]\nserials = [\"OLD\"]\n"
+	notes := []string{
+		Note("A1", "10.0.0.1:5555"),
+		Note("B2", "10.0.0.2:5555"),
+	}
+	out, err := Edit("g.toml", []byte(in), "lab", []string{"A1", "B2"}, notes, true)
+	if err != nil {
+		t.Fatalf("Edit() error = %v", err)
+	}
+	want := "[groups.lab]\n# A1 was attached as 10.0.0.1:5555\n# B2 was attached as 10.0.0.2:5555\nserials = [\"A1\", \"B2\"]\n"
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestEditReplaceIgnoresMultilineStrings(t *testing.T) {
+	in := strings.Join([]string{
+		"[groups.a]",
+		`description = """`,
+		"[groups.b]",
+		`serials = ["FAKE"]`,
+		`"""`,
+		`serials = ["A1"]`,
+		"",
+		"[groups.b]",
+		`description = '''`,
+		"[not-a-header]",
+		`serials = ["ALSO_FAKE"]`,
+		`'''`,
+		`serials = ["B1"]`,
+		"",
+	}, "\n")
+
+	out, err := Edit("g.toml", []byte(in), "a", []string{"A2"}, nil, true)
+	if err != nil {
+		t.Fatalf("Edit(a) error = %v", err)
+	}
+	cfg, err := Parse("g.toml", out)
+	if err != nil {
+		t.Fatalf("Parse(a) error = %v", err)
+	}
+	if !slices.Equal(cfg.Groups["a"].Serials, []string{"A2"}) {
+		t.Errorf("a serials = %q, want [A2]", cfg.Groups["a"].Serials)
+	}
+	if !strings.Contains(cfg.Groups["a"].Description, `serials = ["FAKE"]`) {
+		t.Errorf("a description changed: %q", cfg.Groups["a"].Description)
+	}
+
+	out, err = Edit("g.toml", out, "b", []string{"B2"}, nil, true)
+	if err != nil {
+		t.Fatalf("Edit(b) error = %v", err)
+	}
+	cfg, err = Parse("g.toml", out)
+	if err != nil {
+		t.Fatalf("Parse(b) error = %v", err)
+	}
+	if !slices.Equal(cfg.Groups["b"].Serials, []string{"B2"}) {
+		t.Errorf("b serials = %q, want [B2]", cfg.Groups["b"].Serials)
+	}
+	if !strings.Contains(cfg.Groups["b"].Description, "[not-a-header]") {
+		t.Errorf("b description changed: %q", cfg.Groups["b"].Description)
+	}
+}
