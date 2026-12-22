@@ -75,11 +75,21 @@ func forEachDevice(ctx context.Context, devices []adb.Device, timeout time.Durat
 			continue
 		}
 		wg.Go(func() {
+			if err := ctx.Err(); err != nil {
+				do(ctx, i, err)
+				return
+			}
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			case <-ctx.Done():
 				do(ctx, i, ctx.Err())
+				return
+			}
+			// Re-check after acquiring a slot: Go's select picks randomly when
+			// both slots and ctx.Done() are ready.
+			if err := ctx.Err(); err != nil {
+				do(ctx, i, err)
 				return
 			}
 			runCtx, cancel := ctx, context.CancelFunc(func() {})

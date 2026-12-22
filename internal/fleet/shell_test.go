@@ -2,6 +2,8 @@ package fleet
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -87,6 +89,30 @@ func TestShellCancel(t *testing.T) {
 	for _, r := range f.Shell(ctx, []adb.Device{{Serial: "a", State: "device"}, {Serial: "b", State: "device"}}, "echo hi", adb.ShellOptions{}, 0, 1) {
 		if r.Err == nil || r.TimedOut {
 			t.Errorf("%s after cancel: %+v", r.Device.Serial, r)
+		}
+	}
+}
+
+func TestShellCancelBeforeStartDoesNotRun(t *testing.T) {
+	f := New(adb.New(filepath.Join(t.TempDir(), "unused-adb")), 1)
+	devices := make([]adb.Device, 16)
+	for i := range devices {
+		devices[i] = adb.Device{Serial: fmt.Sprintf("dev-%02d", i), State: "device"}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for _, concurrency := range []int{0, 1} {
+		for _, r := range f.Shell(ctx, devices, "echo hi", adb.ShellOptions{}, 0, concurrency) {
+			if r.Ran {
+				t.Errorf("concurrency=%d %s: Ran = true after cancel, want false", concurrency, r.Device.Serial)
+			}
+			if !errors.Is(r.Err, context.Canceled) {
+				t.Errorf("concurrency=%d %s: Err = %v, want context.Canceled", concurrency, r.Device.Serial, r.Err)
+			}
+			if r.TimedOut {
+				t.Errorf("concurrency=%d %s: TimedOut = true after cancel", concurrency, r.Device.Serial)
+			}
 		}
 	}
 }
