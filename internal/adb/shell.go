@@ -259,13 +259,17 @@ func makeOutput(raw []byte, total int64, limit int) Output {
 		raw = raw[:limit]
 	}
 	o := Output{Bytes: total, Kept: len(raw)}
-	if isBinary(raw, o.Truncated()) {
+	text := raw
+	if o.Truncated() {
+		text = trimIncompleteUTF8(raw)
+	}
+	if isBinary(text, false) {
 		sum := sha256.Sum256(raw)
 		o.Binary = true
 		o.SHA256 = hex.EncodeToString(sum[:])
 		return o
 	}
-	o.Text = cleanOutput(normalizeNewlines(string(raw)))
+	o.Text = cleanOutput(normalizeNewlines(string(text)))
 	return o
 }
 
@@ -277,15 +281,21 @@ func isBinary(raw []byte, cut bool) bool {
 		return true
 	}
 	if cut {
-		// Drop up to three bytes of a character cut off at the end.
-		for i := 0; i < 3 && len(raw) > 0 && !utf8.Valid(raw); i++ {
-			if r, _ := utf8.DecodeLastRune(raw); r != utf8.RuneError {
-				break
-			}
-			raw = raw[:len(raw)-1]
-		}
+		raw = trimIncompleteUTF8(raw)
 	}
 	return !utf8.Valid(raw)
+}
+
+// trimIncompleteUTF8 drops a single valid incomplete multi-byte UTF-8 sequence
+// (1 to 3 bytes) from the end of raw. Invalid non-UTF-8 tails are left intact
+// so truncated binary output is not misclassified as text.
+func trimIncompleteUTF8(raw []byte) []byte {
+	for n := 1; n <= 3 && n <= len(raw); n++ {
+		if !utf8.FullRune(raw[len(raw)-n:]) {
+			return raw[:len(raw)-n]
+		}
+	}
+	return raw
 }
 
 // normalizeNewlines turns the line endings a pty produces (CRLF, and the
