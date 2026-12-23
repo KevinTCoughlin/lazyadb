@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.4](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.3...v0.4.4) (2026-12-23)
+
+
+### Fixed
+
+* **ui:** keep Escape available in install status ([#67](https://github.com/KevinTCoughlin/lazyadb/issues/67)) ([63b5032](https://github.com/KevinTCoughlin/lazyadb/commit/63b5032e4583f0a1e79e11a7d513ffec69639cfc))
+* **ui:** preserve filtered log selection when a trace starts matching ([#83](https://github.com/KevinTCoughlin/lazyadb/issues/83)) ([87eb2eb](https://github.com/KevinTCoughlin/lazyadb/commit/87eb2eb91a1de175cce8dc05ece6997b5ea59d9b))
+* **ui:** remember device ID when connecting to a live mDNS row ([#70](https://github.com/KevinTCoughlin/lazyadb/issues/70)) ([c462990](https://github.com/KevinTCoughlin/lazyadb/commit/c462990e2a79f103a42f1860d69fdc4dbc84b0dd))
+
 ## [0.4.3](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.2...v0.4.3) (2026-12-21)
 
 
