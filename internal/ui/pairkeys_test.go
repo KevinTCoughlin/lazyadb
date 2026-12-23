@@ -415,6 +415,9 @@ func TestConnectLiveRowRemembersDeviceAndClearsUnreachable(t *testing.T) {
 	emptyStore := newStore(t)
 	m2 := panelOver(t, fake, emptyStore)
 	m2 = key(t, m2, "enter")
+	if m2.pairErr != nil || m2.pairResult == nil || !m2.pairResult.Connected {
+		t.Fatalf("enter on new connectable row: err=%v result=%+v", m2.pairErr, m2.pairResult)
+	}
 	if got := emptyStore.List(); len(got) != 1 || got[0].DeviceID != "LIVE" || got[0].Addr != "10.0.0.5:42137" {
 		t.Errorf("emptyStore = %+v, want LIVE remembered at 10.0.0.5:42137", got)
 	}
