@@ -103,6 +103,32 @@ func TestJumpToTopOfEmptyLogKeepsFollowingTail(t *testing.T) {
 	}
 }
 
+func TestFilteredSelectionSurvivesNewlyMatchingTrace(t *testing.T) {
+	m := modelWithLines(t, 0)
+	feed := func(pid int, level byte, tag, text string) {
+		updated, _ := m.Update(linesMsg{fleet.Line{Serial: "a", PID: pid, Level: level, Tag: tag, Text: text}})
+		m = updated.(Model)
+	}
+	feed(1, 'E', "Crash", "exception")
+	feed(2, 'I', "App", "match one")
+	feed(2, 'I', "App", "match two")
+	m.filter = "match"
+	m = press(press(m, "tab"), "k")
+	if got := selectedText(m); got != "one" {
+		t.Fatalf("initial selection = %q, want one", got)
+	}
+
+	// A frame from another source folds into the earlier error, making it
+	// visible ahead of the selection without evicting anything.
+	feed(1, 'E', "Crash", "\tat match.Frame()")
+	if entries := m.visibleEntries(); len(entries) != 3 || entries[0].Line.Text != "exception" {
+		t.Fatalf("expected the earlier trace to become the first of three matches; got %d matches", len(entries))
+	}
+	if got := selectedText(m); got != "one" {
+		t.Fatalf("selected %q after trace became visible, want one", got)
+	}
+}
+
 // A 64 KiB line is cut before it is styled, and still fills its row.
 func TestLongLineFillsItsRow(t *testing.T) {
 	m := modelWithLines(t, 0)

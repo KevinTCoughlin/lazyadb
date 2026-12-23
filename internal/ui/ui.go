@@ -380,9 +380,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case linesMsg:
 		if !m.paused {
-			// Eviction shifts filtered indices even when the selected line survives.
+			// Eviction can shift filtered indices. A folded frame can also
+			// make an earlier entry start matching the text filter.
 			var anchor *logbuf.Entry
-			if m.logSel >= 0 && m.logs.Len()+len(msg) > maxBufferedLines {
+			if m.logSel >= 0 && (m.logs.Len()+len(msg) > maxBufferedLines || logbuf.ParseQuery(m.filter).Text != "") {
 				entries := m.visibleEntries()
 				if sel := m.logSelection(len(entries)); sel >= 0 {
 					anchor = entries[sel]
