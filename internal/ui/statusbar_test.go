@@ -151,3 +151,72 @@ func TestInstallGlyphsAreDistinct(t *testing.T) {
 }
 
 func fmtColor(c any) string { return fmt.Sprint(c) }
+
+func TestInstallBarKeepsEscapeHintOnFailedRow(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	apk := filepath.Join(dir, strings.Repeat("long-app-name-", 4)+"app.apk")
+	if err := os.WriteFile(apk, []byte("apk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+case "$*" in
+*"-s a install"*) echo "Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"; exit 1 ;;
+*"-s b install"*) exec sleep 5 ;;
+esac
+`
+	bin := filepath.Join(dir, "adb")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := fleet.New(adb.New(bin), 1)
+	t.Cleanup(f.Close)
+	m := New(t.Context(), f, time.Second, adb.InstallOptions{}, 2, nil)
+	m = update(m, devices("a", "b"))
+	m, cmd := m.startInstall(apk)
+	t.Cleanup(m.install.Cancel)
+	if cmd == nil {
+		t.Fatal("startInstall returned nil cmd")
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		done, _, _ := m.install.Tally()
+		if done >= 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if done, failed, _ := m.install.Tally(); done < 1 || failed < 1 {
+		t.Fatalf("expected device a to fail while b runs, got done=%d failed=%d", done, failed)
+	}
+
+	for _, tc := range []struct {
+		width int
+		tally string
+		hint  string
+	}{
+		{240, "1/2  1 failed", "esc: cancel"},
+		{40, "1/2  1 failed", "esc: cancel"},
+	} {
+		m = sized(m, tc.width, 20)
+		bar := ansi.Strip(m.statusBar())
+		if ansi.StringWidth(bar) > tc.width || !strings.Contains(bar, tc.tally) || !strings.HasSuffix(strings.TrimSpace(bar), tc.hint) {
+			t.Errorf("width %d: want tally %q and %q, got %q", tc.width, tc.tally, tc.hint, bar)
+		}
+		if tc.width == 240 && !strings.Contains(bar, "INSTALL_FAILED_INSUFFICIENT_STORAGE") {
+			t.Errorf("wide bar lost the error: %q", bar)
+		}
+	}
+
+	m.install.Cancel()
+	deadline = time.Now().Add(5 * time.Second)
+	for !m.installComplete() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	m = sized(m, 40, 20)
+	bar := ansi.Strip(m.statusBar())
+	if ansi.StringWidth(bar) > 40 || !strings.Contains(bar, "2/2  2 failed") || !strings.HasSuffix(strings.TrimSpace(bar), "esc: dismiss") {
+		t.Errorf("completed width 40: want tally %q and %q, got %q", "2/2  2 failed", "esc: dismiss", bar)
+	}
+}
