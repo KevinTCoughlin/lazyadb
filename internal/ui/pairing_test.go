@@ -187,3 +187,84 @@ func TestForgetWithoutAStore(t *testing.T) {
 		t.Errorf("forget without a store = %#v", msg)
 	}
 }
+
+// Navigating past the visible rows in the pairing panel must scroll the list
+// to keep the selected row on screen, and a short terminal must still show at
+// least the selected row rather than hiding every row behind "… N more".
+func TestPairRowListKeepsSelectedRowVisible(t *testing.T) {
+	t.Parallel()
+	store, err := known.Load(filepath.Join(t.TempDir(), "known.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	for i := range 8 {
+		if err := store.Remember(known.Device{
+			DeviceID:      "DEV" + string(rune('A'+i)),
+			Addr:          "10.0.0." + string(rune('1'+i)) + ":5555",
+			Label:         "Phone-" + string(rune('A'+i)),
+			LastConnected: base.Add(time.Duration(8-i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := pairModel(t, store)
+	m.pairSelected = 7
+	// In a 10-row panel (height-6 = 4 rows), row 7 must scroll into view.
+	view := ansi.Strip(m.pairRowList(m.pairRows(), 100, 10))
+	if !strings.Contains(view, "▸ ") || !strings.Contains(view, "Phone-H") {
+		t.Errorf("selected row Phone-H hidden when scrolled down:\n%s", view)
+	}
+
+	// In a short terminal with no mDNS services (pairPanelView passes height-3),
+	// height-6 <= 0 must still show at least the selected row.
+	m.pairSelected = 0
+	shortView := ansi.Strip(m.pairPanelView(100, 8))
+	if !strings.Contains(shortView, "▸ ") || !strings.Contains(shortView, "Phone-A") {
+		t.Errorf("short pairing panel hid the selected row:\n%s", shortView)
+	}
+}
+
+// When the pairing panel renders multiple groups and a reconnect summary inside
+// a terminal, the full View() clips lines past bodyHeight. The scroll window
+// must budget for actual header, group heading, and blank separator lines so
+// the selected row is never clipped off the bottom of the panel.
+func TestPairPanelViewKeepsSelectedRowWithinPanelHeight(t *testing.T) {
+	t.Parallel()
+	store, err := known.Load(filepath.Join(t.TempDir(), "known.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	for i := range 16 {
+		if err := store.Remember(known.Device{
+			DeviceID:      "DEV" + string(rune('A'+i)),
+			Addr:          "10.0.0." + string(rune('1'+(i%9))) + ":5555",
+			Label:         "Phone-" + string(rune('A'+i)),
+			LastConnected: base.Add(time.Duration(16-i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := pairModel(t, store)
+	m = sized(m, 80, 24)
+	m.pairPanel = true
+	m.services = []adb.MDNSService{
+		{Name: "adb-PAIR1-aaa", Type: adb.ServicePairing, Addr: "10.0.1.1:37000"},
+		{Name: "adb-CONN1-bbb", Type: adb.ServiceConnect, Addr: "10.0.1.2:40000"},
+	}
+	m.reconnected = []fleet.ReconnectResult{
+		{Device: known.Device{DeviceID: "DEVA"}, Addr: "10.0.0.1:5555", Connected: true},
+	}
+
+	// Row 14 is Phone-M (2 live mDNS rows + 12 known rows ahead of it).
+	// On an 80x24 terminal (bodyHeight=21), showing all 3 groups without
+	// budgeting their headings pushes row 14 past the bottom border clip.
+	m.pairSelected = 14
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "▸ ") || !strings.Contains(view, "Phone-M") {
+		t.Errorf("selected row Phone-M clipped off 80x24 pairing panel View():\n%s", view)
+	}
+}

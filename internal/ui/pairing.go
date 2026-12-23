@@ -324,6 +324,10 @@ func (m Model) pairPanelView(width, height int) string {
 	}
 
 	rows := m.pairRows()
+	footer := ""
+	if m.pairResult != nil {
+		footer = m.pairResultView()
+	}
 	switch {
 	case len(rows) == 0:
 		// Nothing advertising and nothing remembered: this is a first run,
@@ -345,30 +349,91 @@ func (m Model) pairPanelView(width, height int) string {
 		b.WriteString("\n")
 		b.WriteString(dimStyle.Render("They may be asleep, on another network, or behind wifi that blocks mDNS."))
 		b.WriteString("\n\n")
-		b.WriteString(m.pairRowList(rows, width, height-3))
+		b.WriteString(m.pairRowList(rows, width, pairListBudget(b.String(), footer, width, height)))
 	default:
-		b.WriteString(m.pairRowList(rows, width, height))
+		b.WriteString(m.pairRowList(rows, width, pairListBudget(b.String(), footer, width, height)))
 	}
 
-	if m.pairResult != nil {
+	if footer != "" {
 		b.WriteString("\n")
-		b.WriteString(m.pairResultView())
+		b.WriteString(footer)
 	}
 	return b.String()
 }
 
+func wrappedHeight(s string, width int) int {
+	if s == "" {
+		return 0
+	}
+	return strings.Count(lipgloss.NewStyle().Width(max(width, 1)).Render(s), "\n") + 1
+}
+
+// pairListBudget is the number of terminal rows left for pairRowList after the
+// header lines already written to the panel and any result footer below it.
+func pairListBudget(header, footer string, width, height int) int {
+	used := wrappedHeight(strings.TrimSuffix(header, "\n"), width)
+	if footer != "" {
+		used += 1 + wrappedHeight(footer, width)
+	}
+	return max(1, height-used)
+}
+
+func pairRowWindow(rows []pairRow, selected, avail int) (start, end int) {
+	selected = min(max(selected, 0), len(rows)-1)
+	if pairListHeight(rows, 0, selected+1) <= avail {
+		start, end = 0, selected+1
+	} else {
+		start, end = selected, selected+1
+		for start > 0 && pairListHeight(rows, start-1, end) <= avail {
+			start--
+		}
+	}
+	for end < len(rows) && pairListHeight(rows, start, end+1) <= avail {
+		end++
+	}
+	return start, end
+}
+
+// pairListHeight counts the lines pairRowList will emit for rows[start:end],
+// including group headings, inter-group blank lines, and overflow indicators.
+func pairListHeight(rows []pairRow, start, end int) int {
+	h := 0
+	if start > 0 {
+		h++
+	}
+	lastGroup := pairRowKind(-1)
+	for i := start; i < end; i++ {
+		if rows[i].kind != lastGroup {
+			if lastGroup != -1 {
+				h++
+			}
+			h++
+			lastGroup = rows[i].kind
+		}
+		h++
+	}
+	if end < len(rows) {
+		h++
+	}
+	return h
+}
+
 func (m Model) pairRowList(rows []pairRow, width, height int) string {
+	if len(rows) == 0 {
+		return ""
+	}
 	var b strings.Builder
 	lastGroup := pairRowKind(-1)
 	now := time.Now()
 
-	limit := height - 6
-	for i, row := range rows {
-		if i >= limit {
-			b.WriteString(dimStyle.Render(fmt.Sprintf("… %d more", len(rows)-i)))
-			break
-		}
+	start, end := pairRowWindow(rows, m.pairSelected, height)
 
+	if start > 0 {
+		b.WriteString(dimStyle.Render(fmt.Sprintf("… %d above", start)))
+		b.WriteString("\n")
+	}
+	for i := start; i < end; i++ {
+		row := rows[i]
 		if row.kind != lastGroup {
 			if lastGroup != -1 {
 				b.WriteString("\n")
@@ -384,6 +449,9 @@ func (m Model) pairRowList(rows []pairRow, width, height int) string {
 		}
 		b.WriteString(style.Render(marker + truncate(m.pairRowText(row, now), width-6)))
 		b.WriteString("\n")
+	}
+	if remaining := len(rows) - end; remaining > 0 {
+		b.WriteString(dimStyle.Render(fmt.Sprintf("… %d more", remaining)))
 	}
 	return b.String()
 }
@@ -407,7 +475,7 @@ func (m Model) pairRowText(row pairRow, now time.Time) string {
 	if m.isAttached(d.Addr) {
 		seen = "attached"
 	}
-	return fmt.Sprintf("%-22s %-16s %s", addr, label, seen)
+	return padRight(addr, 22) + " " + padRight(label, 16) + " " + seen
 }
 
 func (m Model) isAttached(serial string) bool {

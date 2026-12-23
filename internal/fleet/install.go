@@ -169,11 +169,21 @@ func (f *Fleet) Install(ctx context.Context, apk string, serials []string, opts 
 		go func(serial string) {
 			defer wg.Done()
 
+			if err := runCtx.Err(); err != nil {
+				run.set({Serial: serial, State: InstallCancelled, Err: err})
+				return
+			}
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			case <-runCtx.Done():
 				run.set({Serial: serial, State: InstallCancelled, Err: runCtx.Err()})
+				return
+			}
+			// Re-check after acquiring a slot: Go's select picks randomly when
+			// both slots and runCtx.Done() are ready.
+			if err := runCtx.Err(); err != nil {
+				run.set({Serial: serial, State: InstallCancelled, Err: err})
 				return
 			}
 

@@ -88,11 +88,48 @@ func TestMakeOutput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			o := makeOutput([]byte(tt.raw), tt.total, 1024)
-			if o.Binary != tt.binary || (!tt.binary && !strings.HasPrefix(o.Text, tt.text)) {
+			if o.Binary != tt.binary || (!tt.binary && o.Text != tt.text) {
 				t.Errorf("makeOutput(%q) = %+v; want text %q, binary %v", tt.raw, o, tt.text, tt.binary)
 			}
 			if tt.binary && len(o.SHA256) != 64 {
 				t.Errorf("binary output has sha256 %q", o.SHA256)
+			}
+		})
+	}
+}
+
+func TestMakeOutputTruncatedBinaryAndUTF8(t *testing.T) {
+	tests := []struct {
+		name   string
+		raw    []byte
+		total  int64
+		binary bool
+		text   string
+	}{
+		{"truncated JPEG magic is binary", []byte{0xff, 0xd8, 0xff}, 100, true, ""},
+		{"truncated invalid tail after ASCII is binary", []byte("ok\xff\xfe"), 100, true, ""},
+		{"truncated bare continuation bytes are binary", []byte("ok\x80\x81\x82"), 100, true, ""},
+		{"truncated overlong UTF-8 prefix is binary", []byte("ok\xe0\x80"), 100, true, ""},
+		{"truncated UTF-16 surrogate prefix is binary", []byte("ok\xed\xa0"), 100, true, ""},
+		{"truncated 2-byte UTF-8 trims cut tail cleanly", []byte("ok\xc3"), 100, false, "ok"},
+		{"truncated 3-byte UTF-8 trims cut tail cleanly", []byte("h\xc3\xa9\xe2\x82"), 100, false, "hé"},
+		{"truncated 4-byte UTF-8 trims cut tail cleanly", []byte("hi\xf0\x9f\x98"), 100, false, "hi"},
+		{"untruncated incomplete UTF-8 at EOF is binary", []byte("h\xc3\xa9\xe2\x82"), 5, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := makeOutput(tt.raw, tt.total, 1024)
+			if o.Binary != tt.binary {
+				t.Fatalf("makeOutput(%x, total=%d).Binary = %v, want %v (output=%+v)", tt.raw, tt.total, o.Binary, tt.binary, o)
+			}
+			if o.Kept != len(tt.raw) {
+				t.Fatalf("makeOutput(%x).Kept = %d, want %d", tt.raw, o.Kept, len(tt.raw))
+			}
+			if !tt.binary && o.Text != tt.text {
+				t.Fatalf("makeOutput(%x).Text = %q, want %q", tt.raw, o.Text, tt.text)
+			}
+			if tt.binary && len(o.SHA256) != 64 {
+				t.Fatalf("binary output has sha256 %q", o.SHA256)
 			}
 		})
 	}

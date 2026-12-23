@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -108,5 +109,23 @@ func TestPropsNoDevices(t *testing.T) {
 	f := New(adb.New(propsADB(t)), 1)
 	if results := f.Props(context.Background(), nil, 0, 0); len(results) != 0 {
 		t.Errorf("Props(nil) = %v", results)
+	}
+}
+
+func TestPropsCancelBeforeStartSkipsDevice(t *testing.T) {
+	f := New(adb.New(filepath.Join(t.TempDir(), "unused-adb")), 1)
+	devices := make([]adb.Device, 16)
+	for i := range devices {
+		devices[i] = adb.Device{Serial: fmt.Sprintf("dev-%02d", i), State: "device"}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for _, concurrency := range []int{0, 1} {
+		for _, r := range f.Props(ctx, devices, 0, concurrency) {
+			if r.Err != context.Canceled {
+				t.Errorf("concurrency=%d %s: Err = %v, want raw context.Canceled from skip", concurrency, r.Device.Serial, r.Err)
+			}
+		}
 	}
 }

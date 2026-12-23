@@ -532,8 +532,29 @@ func (m Model) scopeTargets() []string {
 	return serials
 }
 
+func (m Model) installRefused() error {
+	// A second run would replace the first on screen, leaving it
+	// installing out of reach of esc and racing the new one.
+	if m.install != nil && !m.installComplete() {
+		return errInstallRunning
+	}
+	if m.shotsRunning() {
+		return errShotRunning
+	}
+	if scope, ok := m.groupScope(); ok && scope.pending > 0 {
+		return errGroupPending
+	}
+	if len(m.scopeTargets()) == 0 {
+		return errNoTargets
+	}
+	return nil
+}
+
 func (m Model) startInstall(apk string) (Model, tea.Cmd) {
-	m.installErr = nil
+	m.installErr = m.installRefused()
+	if m.installErr != nil {
+		return m, nil
+	}
 	run, err := m.fleet.Install(m.ctx, apk, m.scopeTargets(), m.installOpts, m.installJobs)
 	if err != nil {
 		m.installErr = err
@@ -650,26 +671,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.openPrompt(modeFilter)
 		m.input.SetValue(m.filter)
 	case "i":
-		// A second run would replace the first on screen, leaving it
-		// installing out of reach of esc and racing the new one.
-		if m.install != nil && !m.installComplete() {
-			m.installErr = errInstallRunning
-			return m, nil
-		}
-		if m.shotsRunning() {
-			m.installErr = errShotRunning
-			return m, nil
-		}
-		if scope, ok := m.groupScope(); ok && scope.pending > 0 {
-			m.installErr = errGroupPending
-			return m, nil
-		}
-		if len(m.scopeTargets()) == 0 {
-			m.installErr = errNoTargets
+		if m.installErr = m.installRefused(); m.installErr != nil {
 			return m, nil
 		}
 		m = m.openPrompt(modeInstallPrompt)
-		m.installErr = nil
 	case "s":
 		return m.openShotPrompt(), nil
 	case "w":
@@ -1243,7 +1248,14 @@ func (m Model) renderLogRow(entry *logbuf.Entry, k, width int, selected bool) st
 	if k == 0 {
 		return m.renderEntry(entry, width, selected)
 	}
-	return dimStyle.Render("             " + truncate(entry.Frames[k-1], width-14))
+	if width <= 0 {
+		return ""
+	}
+	const indent = "             "
+	if width <= len(indent) {
+		return dimStyle.Render(truncate(entry.Frames[k-1], width))
+	}
+	return dimStyle.Render(indent + truncate(entry.Frames[k-1], width-len(indent)-1))
 }
 
 // refreshLogView re-renders the log into the viewport. Called whenever the
@@ -1345,29 +1357,43 @@ func (m Model) logSelection(count int) int {
 }
 
 func (m Model) renderEntry(entry *logbuf.Entry, width int, selected bool) string {
-	rendered := m.renderLine(entry.Line, width)
+	if width <= 0 {
+		return ""
+	}
+	prefix := ""
+	avail := width
+	if selected {
+		prefix = selectedStyle.Render("▸")
+		avail--
+	} else if m.logFocus {
+		prefix = " "
+		avail--
+	}
+	if avail <= 0 {
+		return prefix
+	}
+	rendered := m.renderLine(entry.Line, avail)
 	if entry.IsTrace() && !entry.Expanded {
 		label := "frames"
 		if len(entry.Frames) == 1 {
 			label = "frame"
 		}
-		rendered = truncateStyled(rendered, width-16) +
-			dimStyle.Render(fmt.Sprintf("  ▸ %d %s", len(entry.Frames), label))
+		badgeText := fmt.Sprintf("▸ %d %s", len(entry.Frames), label)
+		fullBadge := dimStyle.Render("  " + badgeText)
+		if badgeWidth := lipgloss.Width(fullBadge); badgeWidth < avail {
+			rendered = truncateStyled(rendered, avail-badgeWidth) + fullBadge
+		} else {
+			rendered = truncateStyled(dimStyle.Render(badgeText), avail)
+		}
 	}
-	if selected {
-		return selectedStyle.Render("▸") + rendered
-	}
-	if m.logFocus {
-		return " " + rendered
-	}
-	return rendered
+	return prefix + rendered
 }
 
 func (m Model) renderLine(line fleet.Line, width int) string {
 	// The device column is what makes a merged fleet log readable; each
 	// device gets a stable color derived from its position in the list.
 	device := truncate(m.labelFor(line.Serial), 10)
-	col := deviceStyle(m.indexOf(line.Serial)).Render(fmt.Sprintf("%-10s", device))
+	col := deviceStyle(m.indexOf(line.Serial)).Render(padRight(device, 10))
 	level := levelStyle(line.Level).Render(string(levelRune(line.Level)))
 
 	// A tab has no fixed width, so lipgloss counts it as zero columns and a
@@ -1589,6 +1615,16 @@ func truncate(s string, width int) string {
 	return ansi.Truncate(s, width, "…")
 }
 
+// padRight pads s on the right with spaces to at least width terminal cells.
+// Unlike fmt.Sprintf("%-Ns", s), which counts runes, wide characters such as
+// 测 or 📱 count as two cells so columns stay aligned across devices.
+func padRight(s string, width int) string {
+	if pad := width - ansi.StringWidth(s); pad > 0 {
+		return s + strings.Repeat(" ", pad)
+	}
+	return s
+}
+
 // clipText cuts unstyled text that may run far past width, a 64 KiB log
 // line, down to a prefix that still fills width cells, so the styling and
 // truncation that follow work on a screenful rather than on the whole line:
@@ -1613,7 +1649,10 @@ const clipBytesPerCell = 16
 // truncateStyled trims a string that already carries ANSI styling, which
 // lipgloss measures correctly but plain slicing would corrupt.
 func truncateStyled(s string, width int) string {
-	if width <= 0 || lipgloss.Width(s) <= width {
+	if width <= 0 {
+		return ""
+	}
+	if lipgloss.Width(s) <= width {
 		return s
 	}
 	// Cutting and measuring can disagree by a cell over a lone variation

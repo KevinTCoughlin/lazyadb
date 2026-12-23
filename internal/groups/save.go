@@ -99,35 +99,46 @@ func Edit(path string, data []byte, name string, serials []string, notes []strin
 	// replacement parses back to exactly what is wanted is the whole value,
 	// however the array was wrapped.
 	end := len(lines)
+	var st tomlState
 	for i := header; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimSpace(lines[i]), "[") && !inArray(lines[header:i]) {
+		if !st.inValue() && strings.HasPrefix(strings.TrimSpace(lines[i]), "[") {
 			end = i
 			break
 		}
+		st.advance(lines[i])
 	}
-	replacement := assignment + nl
+	var rep strings.Builder
 	for _, note := range notes {
-		replacement = "# " + note + nl + replacement
+		rep.WriteString("# " + note + nl)
 	}
+	rep.WriteString(assignment + nl)
+	replacement := rep.String()
+	st = tomlState{}
 	for i := header; i < end; i++ {
-		if !serialsKey.MatchString(lines[i]) {
-			continue
-		}
-		// Our own notes about the old serials go with them.
-		from := i
-		for from > header && NoteRE.MatchString(strings.TrimRight(lines[from-1], "\r\n")) {
-			from--
-		}
-		for j := i + 1; j <= end; j++ {
-			out := splice(lines, from, j, replacement)
-			if check(path, out, want) == nil {
-				return out, nil
+		if !st.inValue() && serialsKey.MatchString(lines[i]) {
+			// Our own notes about the old serials go with them.
+			from := i
+			for from > header && NoteRE.MatchString(strings.TrimRight(lines[from-1], "\r\n")) {
+				from--
 			}
+			for j := i + 1; j <= end; j++ {
+				out := splice(lines, from, j, replacement)
+				if check(path, out, want) == nil {
+					return out, nil
+				}
+			}
+			return nil, fmt.Errorf("cannot rewrite the serials of group %q in %s safely; edit it by hand", name, path)
 		}
-		return nil, fmt.Errorf("cannot rewrite the serials of group %q in %s safely; edit it by hand", name, path)
+		st.advance(lines[i])
 	}
-	// No serials yet (a rules-only group): add the line under the header.
-	out := splice(lines, header, header, replacement)
+	// No serials yet (a rules-only or empty group): add the line under the
+	// header. When the header is at EOF without a trailing newline, terminate
+	// it first so the inserted line is not concatenated onto the header.
+	insert := replacement
+	if !strings.HasSuffix(lines[header-1], "\n") {
+		insert = nl + insert
+	}
+	out := splice(lines, header, header, insert)
 	if err := check(path, out, want); err != nil {
 		return nil, fmt.Errorf("cannot add serials to group %q in %s safely (%v); edit it by hand", name, path, err)
 	}
@@ -146,35 +157,56 @@ func Note(serialno, addr string) string { return serialno + " was attached as " 
 
 var serialsKey = regexp.MustCompile(`^\s*serials\s*=`)
 
-// inArray is a rough check that lines leave a [ open, so a line starting
-// with [ inside a wrapped array is not taken for the next table's header.
-// It only decides where the search for the serials line stops; check is
-// what makes an edit safe.
-func inArray(lines []string) bool {
-	depth := 0
-	for _, line := range lines {
-		inString := byte(0)
-		for i := 0; i < len(line); i++ {
-			c := line[i]
-			switch {
-			case inString != 0:
-				if c == '\\' && inString == '"' {
+// tomlState tracks whether scanning TOML line by line is currently inside a
+// multi-line string or an open array, so lines inside values that look like
+// table headers or serials assignments are not mistaken for top-level entries.
+type tomlState struct {
+	multiline byte // '"' inside """...""", '\'' inside '''...''', or 0
+	depth     int  // open '[' array nesting outside strings and comments
+}
+
+func (s *tomlState) inValue() bool { return s.multiline != 0 || s.depth > 0 }
+
+func (s *tomlState) advance(line string) {
+	inString := byte(0)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case s.multiline != 0:
+			if c == '\\' && s.multiline == '"' {
+				i++
+			} else if c == s.multiline && i+2 < len(line) && line[i+1] == c && line[i+2] == c {
+				// TOML allows up to two literal quotes immediately before the
+				// closing triple-quote delimiter (a run of 3, 4, or 5 quotes).
+				for i < len(line) && line[i] == c {
 					i++
-				} else if c == inString {
-					inString = 0
 				}
-			case c == '"' || c == '\'':
+				i--
+				s.multiline = 0
+			}
+		case inString != 0:
+			if c == '\\' && inString == '"' {
+				i++
+			} else if c == inString {
+				inString = 0
+			}
+		case c == '"' || c == '\'':
+			if i+2 < len(line) && line[i+1] == c && line[i+2] == c {
+				s.multiline = c
+				i += 2
+			} else {
 				inString = c
-			case c == '#':
-				i = len(line)
-			case c == '[':
-				depth++
-			case c == ']':
-				depth--
+			}
+		case c == '#':
+			return
+		case c == '[':
+			s.depth++
+		case c == ']':
+			if s.depth > 0 {
+				s.depth--
 			}
 		}
 	}
-	return depth > 0
 }
 
 func splice(lines []string, from, to int, with string) []byte {
