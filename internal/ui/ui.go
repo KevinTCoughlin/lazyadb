@@ -1255,10 +1255,12 @@ func (m Model) renderLogRow(entry *logbuf.Entry, k, width int, selected bool) st
 	// them after truncation and push the frame past the viewport edge.
 	frame := strings.ReplaceAll(clipText(entry.Frames[k-1], width), "\t", "    ")
 	const indent = "             "
-	if width <= len(indent) {
+	room := width - len(indent)
+	// Skip indentation when it would leave room for only an ellipsis.
+	if room <= 1 {
 		return dimStyle.Render(truncate(frame, width))
 	}
-	return dimStyle.Render(indent + truncate(frame, width-len(indent)-1))
+	return dimStyle.Render(indent + truncate(frame, room))
 }
 
 // refreshLogView re-renders the log into the viewport. Called whenever the
