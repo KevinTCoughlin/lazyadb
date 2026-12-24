@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.6](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.5...v0.4.6) (2026-12-24)
+
+
+### Fixed
+
+* **logcat:** preserve the tag and message for PID 0 ([#85](https://github.com/KevinTCoughlin/lazyadb/issues/85)) ([156a1ea](https://github.com/KevinTCoughlin/lazyadb/commit/156a1eabb9c6f4c5ab40dc4caf592bbacfc51645))
+
 ## [0.4.5](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.4...v0.4.5) (2026-12-23)
 
 
