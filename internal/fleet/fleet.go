@@ -297,8 +297,8 @@ func parseLine(serial, raw string) Line {
 	if !ok {
 		return line
 	}
-	tag, pid := splitPID(head)
-	if pid == 0 {
+	tag, pid, hasPID := splitPID(head)
+	if !hasPID {
 		// No PID where the first ": " falls, so it may be inside the tag:
 		// the first "(PID): " further on ends it instead.
 		for at := len(head) + 2; ; {
@@ -307,7 +307,7 @@ func parseLine(serial, raw string) Line {
 				break
 			}
 			end += at
-			if t, p := splitPID(rest[:end+1]); p > 0 {
+			if t, p, found := splitPID(rest[:end+1]); found {
 				tag, pid, msg = t, p, rest[end+3:]
 				break
 			}
@@ -322,17 +322,17 @@ func parseLine(serial, raw string) Line {
 
 // splitPID splits a brief-format head, "Tag( 1234)", into its tag and PID.
 // The PID group is the last parenthesised part, so a tag that itself
-// contains "(" still splits correctly. A head without a positive PID in it
-// is all tag, less any trailing parenthesised part, with PID 0.
-func splitPID(head string) (tag string, pid int) {
+// contains "(" still splits correctly. The boolean distinguishes an explicit
+// PID of 0 from a missing or invalid PID group.
+func splitPID(head string) (tag string, pid int, found bool) {
 	open := strings.LastIndexByte(head, '(')
 	if open == -1 {
-		return head, 0
+		return head, 0, false
 	}
 	if digits, ok := strings.CutSuffix(head[open+1:], ")"); ok {
-		if n, err := strconv.Atoi(strings.TrimSpace(digits)); err == nil && n > 0 {
-			return head[:open], n
+		if n, err := strconv.Atoi(strings.TrimSpace(digits)); err == nil && n >= 0 {
+			return head[:open], n, true
 		}
 	}
-	return head[:open], 0
+	return head[:open], 0, false
 }

@@ -86,6 +86,22 @@ func TestParseLine(t *testing.T) {
 			text:  "x (3): y",
 		},
 		{
+			name:  "zero pid does not consume the message",
+			raw:   "I/Kernel(    0): worker (42): idle",
+			level: 'I',
+			tag:   "Kernel",
+			pid:   0,
+			text:  "worker (42): idle",
+		},
+		{
+			name:  "zero pid after a colon in the tag",
+			raw:   "I/Kernel: Worker(    0): idle",
+			level: 'I',
+			tag:   "Kernel: Worker",
+			pid:   0,
+			text:  "idle",
+		},
+		{
 			name:  "empty message",
 			raw:   "D/AOC     ( 1293): ",
 			level: 'D',
