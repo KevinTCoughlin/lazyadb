@@ -13,6 +13,7 @@ import (
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
+	"github.com/kevintcoughlin/lazyadb/internal/logbuf"
 )
 
 // A redraw renders the rows on screen, not the whole buffer. Rendering
@@ -90,6 +91,20 @@ func TestLogWindowAcrossAnUnfoldedTrace(t *testing.T) {
 	}
 	if !strings.Contains(rows[h-1], "line 40") {
 		t.Errorf("bottom row = %q, want the selected line 40", rows[h-1])
+	}
+}
+
+func TestStackFrameWithTabsFitsItsRow(t *testing.T) {
+	m := modelWithLines(t, 0)
+	entry := &logbuf.Entry{Frames: []string{"at app.Worker.run(Worker.java:42)\t\t[worker]"}, Expanded: true}
+	for _, width := range []int{12, 53} {
+		row := ansi.Strip(m.renderLogRow(entry, 1, width, false))
+		if got := ansi.StringWidth(row); got > width {
+			t.Errorf("frame at width %d renders %d cells: %q", width, got, row)
+		}
+		if !strings.HasPrefix(strings.TrimLeft(row, " "), "at app.") || !strings.HasSuffix(row, "…") {
+			t.Errorf("frame at width %d is not shortened with an ellipsis: %q", width, row)
+		}
 	}
 }
 
