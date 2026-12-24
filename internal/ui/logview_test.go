@@ -108,6 +108,21 @@ func TestStackFrameWithTabsFitsItsRow(t *testing.T) {
 	}
 }
 
+func TestStackFrameUsesAvailableColumns(t *testing.T) {
+	m := modelWithLines(t, 0)
+	const frame = "at Worker.x"
+	entry := &logbuf.Entry{Frames: []string{frame}, Expanded: true}
+	for _, width := range []int{14, 24} {
+		row := ansi.Strip(m.renderLogRow(entry, 1, width, false))
+		if got := ansi.StringWidth(row); got > width {
+			t.Errorf("frame at width %d renders %d cells: %q", width, got, row)
+		}
+		if got := strings.TrimLeft(row, " "); got != frame {
+			t.Errorf("frame at width %d renders %q, want %q", width, got, frame)
+		}
+	}
+}
+
 func TestJumpToTopOfEmptyLogKeepsFollowingTail(t *testing.T) {
 	m := press(modelWithLines(t, 0), "tab")
 	m = press(m, "g")
