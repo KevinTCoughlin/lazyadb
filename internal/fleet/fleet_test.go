@@ -12,6 +12,14 @@ func TestParseLine(t *testing.T) {
 		text  string
 	}{
 		{
+			name:  "signed number inside tag",
+			raw:   "I/Counter(+1): Worker(  123): ready",
+			level: 'I',
+			tag:   "Counter(+1): Worker",
+			pid:   123,
+			text:  "ready",
+		},
+		{
 			name:  "brief format",
 			raw:   "I/ActivityManager(  914): Start proc com.example",
 			level: 'I',

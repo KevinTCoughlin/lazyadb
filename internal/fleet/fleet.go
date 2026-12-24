@@ -330,8 +330,8 @@ func splitPID(head string) (tag string, pid int, found bool) {
 		return head, 0, false
 	}
 	if digits, ok := strings.CutSuffix(head[open+1:], ")"); ok {
-		if n, err := strconv.Atoi(strings.TrimSpace(digits)); err == nil && n >= 0 {
-			return head[:open], n, true
+		if n, err := strconv.ParseUint(strings.TrimSpace(digits), 10, strconv.IntSize-1); err == nil {
+			return head[:open], int(n), true
 		}
 	}
 	return head[:open], 0, false
