@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.5](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.4...v0.4.5) (2026-12-23)
+
+
+### Fixed
+
+* consolidate UI, ADB, fleet, groups, and collate fixes ([#71](https://github.com/KevinTCoughlin/lazyadb/issues/71)-[#81](https://github.com/KevinTCoughlin/lazyadb/issues/81)) ([#81](https://github.com/KevinTCoughlin/lazyadb/issues/81)) ([bd61a42](https://github.com/KevinTCoughlin/lazyadb/commit/bd61a424411b4dca11c0db9efe99805a91613ced))
+
 ## [0.4.4](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.3...v0.4.4) (2026-12-23)
 
 
