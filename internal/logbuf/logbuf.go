@@ -136,12 +136,11 @@ func (b *Buffer) Append(line fleet.Line) {
 	}
 }
 
-// isContinuation decides whether line extends prev. Both the device and the
-// tag must match: frames from one device's crash must never be glued onto
-// another's, and within a device the tag distinguishes a trace from
-// unrelated chatter arriving between frames.
+// isContinuation decides whether line extends prev. Append already matched
+// the device and PID. The tag and level must also match, so a frame-shaped
+// message from a different log level doesn't inherit the trace's level.
 func isContinuation(prev *Entry, line fleet.Line) bool {
-	if prev.Line.Serial != line.Serial || prev.Line.Tag != line.Tag {
+	if prev.Line.Tag != line.Tag || prev.Line.Level != line.Level {
 		return false
 	}
 	if !looksLikeFrame(line.Text) {
