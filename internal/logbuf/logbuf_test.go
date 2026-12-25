@@ -57,6 +57,26 @@ func TestContinuationNeedsMatchingTag(t *testing.T) {
 	}
 }
 
+func TestContinuationNeedsMatchingLevel(t *testing.T) {
+	b := New(100)
+	b.Append(line("A", 'E', "App", "java.lang.IllegalStateException"))
+	frame := "\tat com.example.App.run(App.java:42)"
+	b.Append(line("A", 'E', "App", frame))
+	info := "\tat startup the cache is empty"
+	b.Append(line("A", 'I', "App", info))
+
+	entries := b.View({})
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want the error trace and a separate info record", len(entries))
+	}
+	if got := entries[1].Line; got.Text != info || got.Level != 'I' {
+		t.Errorf("second record = %q at level %c, want %q at level I", got.Text, got.Level, info)
+	}
+	if got := entries[0].Frames; !slices.Equal(got, []string{strings.TrimSpace(frame)}) {
+		t.Errorf("error frames = %q, want only the error-level frame", got)
+	}
+}
+
 func TestUnindentedLineIsNotAFrame(t *testing.T) {
 	b := New(100)
 	b.Append(line("A", 'E', "AndroidRuntime", "FATAL EXCEPTION: main"))
