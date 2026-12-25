@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/text/cases"
+
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 )
 
@@ -283,6 +285,9 @@ func (f Filter) matchesProcess(line fleet.Line) bool {
 	})
 }
 
+// Case folding unifies variants such as Greek σ and ς that lowercasing leaves distinct.
+var textFold = cases.Fold()
+
 // Matches reports whether an entry survives the filter.
 func (f Filter) Matches(e *Entry) bool {
 	if f.Serial != "" && e.Line.Serial != f.Serial {
@@ -298,15 +303,15 @@ func (f Filter) Matches(e *Entry) bool {
 		return true
 	}
 
-	needle := strings.ToLower(f.Text)
-	if strings.Contains(strings.ToLower(e.Line.Text), needle) ||
-		strings.Contains(strings.ToLower(e.Line.Tag), needle) {
+	needle := textFold.String(f.Text)
+	if strings.Contains(textFold.String(e.Line.Text), needle) ||
+		strings.Contains(textFold.String(e.Line.Tag), needle) {
 		return true
 	}
 	// A trace must stay findable by anything inside it — searching for a
 	// class name that only appears three frames down is the common case.
 	for _, frame := range e.Frames {
-		if strings.Contains(strings.ToLower(frame), needle) {
+		if strings.Contains(textFold.String(frame), needle) {
 			return true
 		}
 	}
