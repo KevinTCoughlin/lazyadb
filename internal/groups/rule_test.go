@@ -116,6 +116,30 @@ func TestRuleMatch(t *testing.T) {
 	}
 }
 
+func TestRuleMatchUnicodeCase(t *testing.T) {
+	for _, tc := range []struct {
+		rule, model string
+		want        bool
+	}{
+		{"model=ΟΣ", "ος", true},
+		{"model=ΟΣ", "ος Pro", false},
+		{"model=ΟΣ*", "ος Pro", true},
+		{"model=ΟΣ*", "ο", false},
+		{"model=K*", "K10", true},
+	} {
+		t.Run(tc.rule+"/"+tc.model, func(t *testing.T) {
+			rule, err := ParseRule(tc.rule)
+			if err != nil {
+				t.Fatal(err)
+			}
+			props := map[string]string{"ro.product.model": tc.model}
+			if got := rule.Match(adb.Device{}, props); got != tc.want {
+				t.Errorf("%q on model %q = %v, want %v", tc.rule, tc.model, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNeedsProps(t *testing.T) {
 	for rule, want := range map[string]bool{
 		"transport=usb":              false,

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 )
@@ -244,11 +245,20 @@ func (r Rule) Match(d adb.Device, props map[string]string) bool {
 }
 
 func (t Term) matches(got string) bool {
-	got, want := strings.ToLower(got), strings.ToLower(t.Value)
-	if t.Prefix {
-		return strings.HasPrefix(got, want)
+	if !t.Prefix {
+		return strings.EqualFold(got, t.Value)
 	}
-	return got == want
+	// Case-equivalent runes can take different numbers of bytes, so
+	// compare a prefix of the same rune count, not the same byte length.
+	end := 0
+	for range t.Value {
+		if end == len(got) {
+			return false
+		}
+		_, size := utf8.DecodeRuneInString(got[end:])
+		end += size
+	}
+	return strings.EqualFold(got[:end], t.Value)
 }
 
 // Transport is how a device is attached, read from its adb serial:
