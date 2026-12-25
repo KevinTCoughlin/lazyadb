@@ -78,6 +78,34 @@ func TestFilterPromptEmptyAndEscape(t *testing.T) {
 	}
 }
 
+func TestFilterPromptKeepsLongQueryCursorVisible(t *testing.T) {
+	t.Parallel()
+	m := key(t, modelWithLines(t, 0), "/")
+	query := "start-" + strings.Repeat("x", 160) + "-end"
+	m = key(t, m, query)
+	status := func(m Model) string {
+		view := m.View()
+		return view[strings.LastIndexByte(view, '\n')+1:]
+	}
+	if bar := status(m); !strings.Contains(bar, "-end") {
+		t.Errorf("end of query hidden: %q", bar)
+	}
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+	m = next.(Model)
+	if bar := status(m); !strings.Contains(bar, "-end") {
+		t.Errorf("end of query hidden after resize: %q", bar)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	m = next.(Model)
+	if bar := status(m); !strings.Contains(bar, "start-") {
+		t.Errorf("start of query hidden after Home: %q", bar)
+	}
+	m = key(t, m, "enter")
+	if m.filter != query {
+		t.Errorf("applied filter = %q, want full query %q", m.filter, query)
+	}
+}
+
 func TestInstallPromptEmptyEscapeAndHome(t *testing.T) {
 	fake := newFakeADB(t)
 	home := t.TempDir()
