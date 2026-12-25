@@ -591,3 +591,10 @@ func TestUnmuteDoesNotFoldOntoAnyProcessPreMuteTrace(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterMatchesGreekFinalSigma(t *testing.T) {
+	e := &Entry{Line: line("a", 'I', "App", "Status: Τέλος!")}
+	if !ParseQuery("ΤΈΛΟΣ").Matches(e) {
+		t.Fatal("uppercase query missed message with final sigma")
+	}
+}
