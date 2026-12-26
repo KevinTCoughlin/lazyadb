@@ -220,3 +220,54 @@ esac
 		t.Errorf("completed width 40: want tally %q and %q, got %q", "2/2  2 failed", "esc: dismiss", bar)
 	}
 }
+
+func TestStatusBarWithTabsFitsWidth(t *testing.T) {
+	t.Parallel()
+	const width = 60
+
+	// errorBar: tabs in an adb error must not expand after truncation and clip the reason.
+	m := sized(modelWithLines(t, 0), width, 20)
+	m.err = errors.New("adb devices: exit status 1:\t\t\t\t\t\t\t\tdaemon not running")
+	if bar := ansi.Strip(m.statusBar()); ansi.StringWidth(bar) > width || !strings.HasSuffix(strings.TrimSpace(bar), "daemon not running") {
+		t.Errorf("errorBar overflowed width %d (got %d cells): %q", width, ansi.StringWidth(bar), bar)
+	}
+
+	// groupsErr: tabs in a groups file error must not push esc: dismiss past width.
+	m = sized(modelWithLines(t, 0), width, 20)
+	m.groupsErr = errors.New("groups.toml:2:\t\t\t\t\t\tbad value")
+	if bar := ansi.Strip(m.statusBar()); ansi.StringWidth(bar) > width || !strings.HasSuffix(strings.TrimSpace(bar), "esc: dismiss") {
+		t.Errorf("groupsErr bar overflowed width %d (got %d cells): %q", width, ansi.StringWidth(bar), bar)
+	}
+
+	// shotBar: tabs in a screenshot error must not push esc: dismiss past width.
+	m = sized(modelWithLines(t, 0), 80, 20)
+	m = update(m, devices("a"))
+	m.shotAbs = "/tmp/shots"
+	m.shots = map[string]shotStatus{
+		"a": {finished: time.Now(), err: errors.New("screencap:\t\t\t\t\t\tpermission denied")},
+	}
+	if bar := ansi.Strip(m.shotBar()); ansi.StringWidth(bar) > 80 || !strings.Contains(bar, "screencap:") || !strings.HasSuffix(strings.TrimSpace(bar), "esc: dismiss") {
+		t.Errorf("shotBar overflowed width %d (got %d cells): %q", 80, ansi.StringWidth(bar), bar)
+	}
+
+	// unreachableNote: tabs in a reconnect failure must not push the hint past width.
+	m = sized(modelWithLines(t, 0), width, 20)
+	m.unreachable = []fleet.ReconnectResult{{
+		Addr: "10.0.0.1:5555",
+		Err:  errors.New("failed to connect: \t\t\t\t\tno route"),
+	}}
+	if bar := ansi.Strip(m.statusBar()); ansi.StringWidth(bar) > width || !strings.HasSuffix(strings.TrimSpace(bar), "esc: dismiss") {
+		t.Errorf("unreachableNote overflowed width %d (got %d cells): %q", width, ansi.StringWidth(bar), bar)
+	}
+
+	// renderInstallStatus: tabs or newlines in an install failure must stay single-line and fit.
+	m = sized(modelWithLines(t, 0), 80, 20)
+	row := ansi.Strip(m.renderInstallStatus(fleet.InstallStatus{
+		Serial: "a",
+		State:  fleet.InstallFailed,
+		Err:    errors.New("adb: \t\t\t\tfailed\nsecond line"),
+	}))
+	if strings.Contains(row, "\n") || ansi.StringWidth(row) > m.deviceWidth()-4 {
+		t.Errorf("install row overflowed or broke lines (%d cells, max %d): %q", ansi.StringWidth(row), m.deviceWidth()-4, row)
+	}
+}
