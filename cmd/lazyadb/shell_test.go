@@ -41,8 +41,9 @@ esac
 
 func TestRunShellText(t *testing.T) {
 	var out, errOut bytes.Buffer
-	// Flags stop at the command, so -n here is echo's, not ours.
-	err := runShell(context.Background(), shellFleet(t), "", []string{"-timeout", "5s", "echo", "-n", `"sdk $((34 + 1))"`}, &out, &errOut)
+	// Flags stop at the command, so -c here is sh's, not ours. Use printf
+	// rather than echo -n so macOS /bin/sh also omits the trailing newline.
+	err := runShell(context.Background(), shellFleet(t), "", []string{"-timeout", "5s", "sh", "-c", `'printf "%s" "sdk $((34 + 1))"'`}, &out, &errOut)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, errOut.String())
 	}
