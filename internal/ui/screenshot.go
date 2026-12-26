@@ -228,7 +228,17 @@ func (m Model) shotBar() string {
 	if failed > 0 {
 		tally += fmt.Sprintf("  %d failed", failed)
 	}
-	state := fmt.Sprintf("screenshot → %s  %s", tildeHome(m.shotAbs), tally)
+	var selected shotStatus
+	var hasShot bool
+	if m.selected < len(m.devices) {
+		selected, hasShot = m.shots[m.devices[m.selected].Serial]
+	}
+	dir := m.shotAbs
+	if selected.shot.Path != "" {
+		// Captures from different runs can overlap and save to different directories.
+		dir = filepath.Dir(selected.shot.Path)
+	}
+	state := fmt.Sprintf("screenshot → %s  %s", tildeHome(dir), tally)
 	hint := "esc: cancel"
 	if done == total {
 		hint = "esc: dismiss"
@@ -236,19 +246,18 @@ func (m Model) shotBar() string {
 	const sep = "  │  "
 	style := statusStyle
 	room := m.width - style.GetHorizontalPadding() - lipgloss.Width(sep+hint)
-	if m.selected < len(m.devices) {
-		if st, ok := m.shots[m.devices[m.selected].Serial]; ok && !st.running() {
-			var detail string
-			if st.err != nil {
-				style = errorStyle
-				detail = st.err.Error()
-			} else {
-				detail = fmt.Sprintf("%s  %d×%d  %s", filepath.Base(st.shot.Path), st.shot.Width, st.shot.Height, formatBytes(st.shot.Bytes))
-			}
-			// The file or error detail must not crowd out the Escape hint.
-			if detail = truncate(oneLine(detail), room-lipgloss.Width(state+sep)); detail != "" && detail != "…" {
-				return style.Render(state + sep + detail + sep + hint)
-			}
+	if hasShot && !selected.running() {
+		var detail string
+		if selected.err != nil {
+			style = errorStyle
+			detail = selected.err.Error()
+		} else {
+			shot := selected.shot
+			detail = fmt.Sprintf("%s  %d×%d  %s", filepath.Base(shot.Path), shot.Width, shot.Height, formatBytes(shot.Bytes))
+		}
+		// The file or error detail must not crowd out the Escape hint.
+		if detail = truncate(oneLine(detail), room-lipgloss.Width(state+sep)); detail != "" && detail != "…" {
+			return style.Render(state + sep + detail + sep + hint)
 		}
 	}
 	// Drop the directory before giving up the tally or the Escape hint.
