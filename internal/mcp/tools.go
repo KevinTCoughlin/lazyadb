@@ -75,6 +75,20 @@ func (a selectArgs) selection() selection.Selection {
 	return {Serials: splitAll(a.Serials), Groups: splitAll(a.Groups)}
 }
 
+// validatedSelection normalizes the selection and rejects a non-empty serials
+// or groups list that yields no usable values, so a blank selector never
+// silently widens a call to the whole fleet.
+func (a selectArgs) validatedSelection() (selection.Selection, error) {
+	sel := a.selection()
+	if len(a.Serials) > 0 && len(sel.Serials) == 0 {
+		return {}, errors.New("serials: expected at least one serial")
+	}
+	if len(a.Groups) > 0 && len(sel.Groups) == 0 {
+		return {}, errors.New("groups: expected at least one group name")
+	}
+	return sel, nil
+}
+
 func splitAll(items []string) []string {
 	var out []string
 	for _, item := range items {
@@ -305,11 +319,14 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 			"attached now: members (with why each is in), and listed serials that are not attached.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, args groupsArgs) (*sdk.CallToolResult, any, error) {
+		names := splitAll(args.Groups)
+		if len(args.Groups) > 0 && len(names) == 0 {
+			return toolError(errors.New("groups: expected at least one group name"))
+		}
 		cfg, err := selection.LoadGroups(t.groupsPath)
 		if err != nil {
 			return toolError(err)
 		}
-		names := splitAll(args.Groups)
 		if len(names) == 0 {
 			names = cfg.Names()
 		}
@@ -360,7 +377,11 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 			"device does not have is left out of its props. A device that cannot be read has an error instead.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, args getPropsArgs) (*sdk.CallToolResult, any, error) {
-		devices, notes, err := t.pick(ctx, args.selection())
+		sel, err := args.validatedSelection()
+		if err != nil {
+			return toolError(err)
+		}
+		devices, notes, err := t.pick(ctx, sel)
 		if err != nil {
 			return toolError(err)
 		}
@@ -390,7 +411,11 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 			"values. Devices that cannot be read are listed with an error.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, args diffPropsArgs) (*sdk.CallToolResult, any, error) {
-		devices, notes, err := t.pick(ctx, args.selection())
+		sel, err := args.validatedSelection()
+		if err != nil {
+			return toolError(err)
+		}
+		devices, notes, err := t.pick(ctx, sel)
 		if err != nil {
 			return toolError(err)
 		}
@@ -416,7 +441,11 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 		if err != nil {
 			return toolError(err)
 		}
-		devices, notes, err := t.pick(ctx, args.selection())
+		sel, err := args.validatedSelection()
+		if err != nil {
+			return toolError(err)
+		}
+		devices, notes, err := t.pick(ctx, sel)
 		if err != nil {
 			return toolError(err)
 		}
@@ -504,6 +533,10 @@ func registerShellTool(s *sdk.Server, t *tools) {
 		sel := args.selection()
 		if sel.Empty() {
 			return toolError(errors.New("run_shell needs serials or groups: it does not run on every device by default (list_devices shows the serials)"))
+		}
+		sel, err := args.validatedSelection()
+		if err != nil {
+			return toolError(err)
 		}
 		devices, notes, err := t.pick(ctx, sel)
 		if err != nil {
