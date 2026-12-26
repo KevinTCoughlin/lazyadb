@@ -456,6 +456,44 @@ func TestGroupScopeKeepsTheSelectedLine(t *testing.T) {
 	}
 }
 
+// Quoted group names in groups.toml may hold escape sequences, newlines,
+// carriage returns, or tabs. The log panel header must sanitize them so a
+// group name cannot inject terminal controls or push the screen off the top.
+func TestGroupHeaderSanitizesControlCharsAndNewlines(t *testing.T) {
+	t.Parallel()
+	const file = "[groups.\"lab\\u001b]52;c;YQ==\\u0007\\u009b2J\\nline2\\nline3\\r\\t\\t\\tend\"]\nserials = [\"a\"]\n"
+	m := sized(groupsModel(t, file), 80, 20)
+	m = update(m, devices("a"))
+	m = press(m, "a")
+	m = press(m, "a") // enter the quoted group
+
+	panel := m.logPanel(46, 17)
+	headerRow, _, _ := strings.Cut(panel, "\n")
+	if strings.Contains(headerRow, "\x1b]52;") {
+		t.Errorf("log header emitted raw OSC 52 escape sequence: %q", headerRow)
+	}
+	stripped := ansi.Strip(headerRow)
+	for _, r := range stripped {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			t.Errorf("log header kept raw control rune %U: %q", r, stripped)
+		}
+	}
+	if strings.Contains(panel, "\nline2") {
+		t.Errorf("group name newline split the log header across rows:\n%q", panel)
+	}
+	if w := ansi.StringWidth(stripped); w > 44 {
+		t.Errorf("log header width = %d, want <= 44: %q", w, stripped)
+	}
+
+	view := m.View()
+	if rows := strings.Count(view, "\n") + 1; rows > m.height {
+		t.Errorf("View height = %d rows, exceeds terminal height %d", rows, m.height)
+	}
+	if strings.Contains(view, "\x1b]52;") {
+		t.Errorf("View emitted raw OSC 52 escape sequence")
+	}
+}
+
 // fuzzGroups is the groups the fuzzer cycles through: serials it also uses
 // for devices, a transport rule, and a property rule, which stays matching
 // because the fuzz fleet has no adb to read properties from.
