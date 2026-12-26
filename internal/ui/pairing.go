@@ -458,14 +458,14 @@ func (m Model) pairRowList(rows []pairRow, width, height int) string {
 
 func (m Model) pairRowText(row pairRow, now time.Time) string {
 	if row.kind != rowKnown {
-		return fmt.Sprintf("%-22s %s", row.service.Addr, row.service.DeviceID())
+		return padRight(oneLine(row.service.Addr), 22) + " " + oneLine(row.service.DeviceID())
 	}
 	d := row.device
-	label := d.Label
+	label := oneLine(d.Label)
 	if label == "" {
-		label = d.DeviceID
+		label = oneLine(d.DeviceID)
 	}
-	addr := d.Addr
+	addr := oneLine(d.Addr)
 	if addr == "" {
 		addr = "(no saved address)"
 	}

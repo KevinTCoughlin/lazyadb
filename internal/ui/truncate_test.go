@@ -207,3 +207,46 @@ func TestDeviceColumnAlignmentWithWideLabels(t *testing.T) {
 		}
 	}
 }
+
+// known.Load cleans fields via adb.CleanLine, which preserves tabs.
+// pairRowText must expand tabs before padRight and truncate run, or lipgloss
+// expands them afterward, misaligning the status column and overflowing the
+// pairing panel row width.
+func TestPairRowWithTabsFitsWidthAndAligns(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	m := sized(modelWithLines(t, 0), 60, 20)
+	m.devices = []adb.Device{{Serial: "10.0.0.1:5555", State: "device"}}
+
+	row := pairRow{
+		kind: rowKnown,
+		device: known.Device{
+			DeviceID: "id\t1",
+			Addr:     "10.0.0.1:5555",
+			Label:    "Pixel\t\t\t\t\t8",
+		},
+	}
+
+	got := m.pairRowText(row, now)
+	if strings.Contains(got, "\t") {
+		t.Errorf("pairRowText kept raw tab: %q", got)
+	}
+	before, _, ok := strings.Cut(got, "attached")
+	if !ok {
+		t.Fatalf("pairRowText = %q missing status", got)
+	}
+	if w := ansi.StringWidth(before); w != 40 {
+		t.Errorf("prefix before status is %d cells wide (%q), want 40", w, before)
+	}
+
+	// Rendering through pairRowList must stay within the panel width (56 cells
+	// for a 60-cell terminal) so wrapLines does not split one entry into two.
+	const panelWidth = 56
+	rendered := strings.TrimSuffix(m.pairRowList([]pairRow{row}, panelWidth, 10), "\n")
+	for _, line := range strings.Split(rendered, "\n") {
+		if w := lipgloss.Width(line); w > panelWidth {
+			t.Errorf("pairRowList row overflowed width %d (%d cells): %q", panelWidth, w, ansi.Strip(line))
+		}
+	}
+}
