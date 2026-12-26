@@ -50,20 +50,14 @@ func runProps(ctx context.Context, client *adb.Client, groupsPath string, args [
 	}
 
 	// Flags may come after serials too: `lazyadb props SERIAL -json`.
-	for rest := args; ; {
-		if err := fs.Parse(rest); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil
-			}
-			return errUsage
+	serials, err := parseInterspersed(fs, args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
 		}
-		rest = fs.Args()
-		if len(rest) == 0 {
-			break
-		}
-		sel.serials = append(sel.serials, rest[0])
-		rest = rest[1:]
+		return errUsage
 	}
+	sel.serials = append(sel.serials, serials...)
 
 	if err := client.Ping(ctx); err != nil {
 		return err

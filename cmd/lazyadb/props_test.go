@@ -105,3 +105,38 @@ func TestRunPropsBadFlag(t *testing.T) {
 		t.Errorf("no usage printed:\n%s", errOut.String())
 	}
 }
+
+// Arguments after "--" are positional serials, even when they look like flags,
+// while "--" passed as a flag's value does not end flag parsing.
+func TestRunPropsDoubleDashTerminator(t *testing.T) {
+	var out, errOut bytes.Buffer
+	args := []string{"-json", "--", "emulator-5554", "-nope"}
+	if err := runProps(context.Background(), fleetADB(t), "", args, &out, &errOut); err != nil {
+		t.Fatalf("%v\n%s", err, errOut.String())
+	}
+	var report struct {
+		Devices []struct {
+			Serial, State string
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if len(report.Devices) != 2 || report.Devices[0].Serial != "-nope" || report.Devices[0].State != "not attached" || report.Devices[1].Serial != "emulator-5554" {
+		t.Errorf("devices = %+v", report.Devices)
+	}
+
+	// "--" as the value of -s must not stop later flags from being parsed.
+	out.Reset()
+	errOut.Reset()
+	if err := runProps(context.Background(), fleetADB(t), "", []string{"-s", "--", "emulator-5554", "-json"}, &out, &errOut); err != nil {
+		t.Fatalf("%v\n%s", err, errOut.String())
+	}
+	report.Devices = nil
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("expected JSON output when -json follows -s --: %v\n%s", err, out.String())
+	}
+	if len(report.Devices) != 2 || report.Devices[0].Serial != "--" || report.Devices[1].Serial != "emulator-5554" {
+		t.Errorf("devices = %+v", report.Devices)
+	}
+}

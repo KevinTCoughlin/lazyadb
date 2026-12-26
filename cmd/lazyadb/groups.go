@@ -216,20 +216,12 @@ func runGroupsSave(ctx context.Context, client *adb.Client, groupsPath string, a
 		_, _ = fmt.Fprint(fs.Output(), groupsUsage)
 		fs.PrintDefaults()
 	}
-	var words []string
-	for rest := args; ; {
-		if err := fs.Parse(rest); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil
-			}
-			return errUsage
+	words, err := parseInterspersed(fs, args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
 		}
-		rest = fs.Args()
-		if len(rest) == 0 {
-			break
-		}
-		words = append(words, rest[0])
-		rest = rest[1:]
+		return errUsage
 	}
 	if len(words) < 2 {
 		_, _ = fmt.Fprintln(stderr, "lazyadb groups save: want a group name and at least one serial")
@@ -260,7 +252,7 @@ func runGroupsSave(ctx context.Context, client *adb.Client, groupsPath string, a
 	if len(serials) == 1 {
 		noun = "serial"
 	}
-	_, err := fmt.Fprintf(stdout, "saved group %s (%d %s) to %s\n", name, len(serials), noun, groupsPath)
+	_, err = fmt.Fprintf(stdout, "saved group %s (%d %s) to %s\n", name, len(serials), noun, groupsPath)
 	return err
 }
 

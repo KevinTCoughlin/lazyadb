@@ -290,3 +290,36 @@ func TestRunGroupsUsageErrors(t *testing.T) {
 		t.Errorf("a failed save created the file")
 	}
 }
+
+// "--" stops flag parsing for the remaining words in `groups save`, so a
+// group name or serial starting with "-" is not parsed as a flag.
+func TestRunGroupsSaveDoubleDashTerminator(t *testing.T) {
+	client, _ := groupsFleet(t)
+	path := filepath.Join(t.TempDir(), "groups.toml")
+	var out, errOut bytes.Buffer
+
+	if err := runGroups(context.Background(), client, path, []string{"save", "--", "-dashgroup", "-ser1"}, &out, &errOut); err != nil {
+		t.Fatalf("save -- -dashgroup -ser1: %v\n%s", err, errOut.String())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "[groups.-dashgroup]\nserials = [\"-ser1\"]\n") {
+		t.Errorf("file:\n%s", data)
+	}
+
+	// "-replace" after "--" is a serial, not the -replace flag.
+	out.Reset()
+	errOut.Reset()
+	if err := runGroups(context.Background(), client, path, []string{"save", "--", "lab", "-replace"}, &out, &errOut); err != nil {
+		t.Fatalf("save -- lab -replace: %v\n%s", err, errOut.String())
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "[groups.lab]\nserials = [\"-replace\"]\n") {
+		t.Errorf("file:\n%s", data)
+	}
+}
