@@ -169,11 +169,11 @@ func writeGroups(w io.Writer, path string, resolved []groups.Resolution) error {
 		}
 		tw.printf("\n")
 		for _, rule := range g.Rules {
-			tw.printf("  match %s\n", rule)
+			tw.printf("  match %s\n", shown(rule.String()))
 		}
 		for _, m := range r.Members {
 			line := fmt.Sprintf("  %-*s  %-*s  %-20s  %s", serialWidth, shown(m.Device.Serial), stateWidth, m.Device.State,
-				shown(m.Device.Model), memberReason(m.Why))
+				shown(m.Device.Model), shown(memberReason(m.Why)))
 			tw.printf("%s\n", strings.TrimRight(line, " "))
 		}
 		for _, s := range r.Missing {

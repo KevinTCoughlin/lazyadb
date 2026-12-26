@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
@@ -165,7 +166,7 @@ func parseValue(s string) (value, rest string, err error) {
 		}
 	}
 	for _, r := range value {
-		if r < ' ' || r == 0x7f {
+		if unicode.IsControl(r) {
 			return "", "", errors.New("control character in value")
 		}
 	}
