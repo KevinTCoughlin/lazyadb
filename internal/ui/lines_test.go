@@ -72,6 +72,37 @@ func TestLinesMsgAppendsTheWholeBatch(t *testing.T) {
 	}
 }
 
+func TestPausedLinesBreakTraceOnlyForAffectedProcess(t *testing.T) {
+	t.Parallel()
+	m := modelWithLines(t, 0)
+	next, _ := m.Update(linesMsg{
+		{Serial: "a", PID: 1, Level: 'E', Tag: "App", Text: "first exception"},
+		{Serial: "a", PID: 2, Level: 'E', Tag: "App", Text: "uninterrupted exception"},
+	})
+	m = press(next.(Model), " ")
+	next, _ = m.Update(linesMsg{{Serial: "a", PID: 1, Level: 'E', Tag: "App", Text: "second exception"}})
+	m = press(next.(Model), " ")
+	next, _ = m.Update(linesMsg{
+		{Serial: "a", PID: 1, Level: 'E', Tag: "App", Text: "\tat Second.run()"},
+		{Serial: "a", PID: 2, Level: 'E', Tag: "App", Text: "\tat Uninterrupted.run()"},
+	})
+	m = next.(Model)
+
+	entries := m.visibleEntries()
+	if len(entries) < 2 {
+		t.Fatalf("got %d entries; pause should keep the original entries", len(entries))
+	}
+	if frames := entries[0].Frames; len(frames) != 0 {
+		t.Errorf("pre-pause exception gained frames from a different exception: %q", frames)
+	}
+	if frames := entries[1].Frames; len(frames) != 1 || frames[0] != "at Uninterrupted.run()" {
+		t.Errorf("uninterrupted exception has frames %q, want [at Uninterrupted.run()]", frames)
+	}
+	if len(entries) != 3 || entries[2].Line.Text != "\tat Second.run()" {
+		t.Errorf("the first frame after the gap should start its own entry; got %d entries", len(entries))
+	}
+}
+
 // Lines that trickle in within a frame of each other are drawn together, so
 // a steady stream costs a redraw per frame, not one per line or two.
 func TestWaitForLineGathersAFrame(t *testing.T) {

@@ -401,6 +401,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			m = m.refreshLogView()
+		} else {
+			for _, line := range msg {
+				m.logs.Skip(line)
+			}
 		}
 		return m, waitForLine(m.fleet.Lines())
 
