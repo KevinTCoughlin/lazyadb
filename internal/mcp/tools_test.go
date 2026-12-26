@@ -565,6 +565,33 @@ func TestSelectionErrors(t *testing.T) {
 	}
 }
 
+func TestEmptySelectorsRejected(t *testing.T) {
+	s, calls := fleetSession(t, true)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"get_props", map[string]any{"serials": []string{""}}, "serial"},
+		{"get_props", map[string]any{"groups": []string{" , "}}, "group"},
+		{"diff_props", map[string]any{"serials": []string{"   "}}, "serial"},
+		{"diff_props", map[string]any{"groups": []string{""}}, "group"},
+		{"read_logcat", map[string]any{"serials": []string{","}}, "serial"},
+		{"read_logcat", map[string]any{"groups": []string{" , "}}, "group"},
+		{"list_groups", map[string]any{"groups": []string{" , "}}, "group"},
+		{"run_shell", map[string]any{"serials": []string{" , "}, "groups": []string{"emus"}, "command": "echo hi"}, "serial"},
+		{"run_shell", map[string]any{"serials": []string{"R5CT30"}, "groups": []string{""}, "command": "echo hi"}, "group"},
+	} {
+		if msg := callError(t, s, tc.tool, tc.args); !strings.Contains(msg, tc.want) {
+			t.Errorf("%s(%v): got %q, want error mentioning %q", tc.tool, tc.args, msg, tc.want)
+		}
+	}
+	if _, err := os.Stat(calls); err == nil {
+		log, _ := os.ReadFile(calls)
+		t.Errorf("rejected empty selectors ran adb:\n%s", log)
+	}
+}
+
 func TestNoDevicesAttached(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake adb script is POSIX-only")

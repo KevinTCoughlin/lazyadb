@@ -140,3 +140,15 @@ func TestRunPropsDoubleDashTerminator(t *testing.T) {
 		t.Errorf("devices = %+v", report.Devices)
 	}
 }
+
+func TestRunPropsRejectsBlankPositionalSerial(t *testing.T) {
+	for _, args := range [][]string{{""}, {"   "}, {"emulator-5554", ""}} {
+		var out, errOut bytes.Buffer
+		if err := runProps(context.Background(), fleetADB(t), "", args, &out, &errOut); err != errUsage {
+			t.Errorf("runProps(%q) = %v, want errUsage", args, err)
+		}
+		if out.Len() != 0 {
+			t.Errorf("runProps(%q) wrote stdout: %q", args, out.String())
+		}
+	}
+}

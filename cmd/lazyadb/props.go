@@ -57,6 +57,12 @@ func runProps(ctx context.Context, client *adb.Client, groupsPath string, args [
 		}
 		return errUsage
 	}
+	for _, s := range serials {
+		if strings.TrimSpace(s) == "" {
+			_, _ = fmt.Fprintln(stderr, "lazyadb props: expected a non-empty serial")
+			return errUsage
+		}
+	}
 	sel.serials = append(sel.serials, serials...)
 
 	if err := client.Ping(ctx); err != nil {
