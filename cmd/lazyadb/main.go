@@ -87,6 +87,51 @@ const settleTimeout = 2 * time.Second
 // already explained, so main exits without printing them again.
 var errUsage = errors.New("usage")
 
+// parseInterspersed parses flags on fs even when they appear after positional
+// arguments, while stopping flag parsing once "--" appears as a standalone
+// option terminator.
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for rest := args; ; {
+		if err := fs.Parse(rest); err != nil {
+			return nil, err
+		}
+		after := fs.Args()
+		consumed := len(rest) - len(after)
+		if flagTerminated(fs, rest[:consumed]) {
+			return append(positional, after...), nil
+		}
+		if len(after) == 0 {
+			return positional, nil
+		}
+		positional = append(positional, after[0])
+		rest = after[1:]
+	}
+}
+
+// flagTerminated reports whether fs.Parse stopped at a standalone "--"
+// terminator in consumed, rather than "--" passed as a flag's value.
+func flagTerminated(fs *flag.FlagSet, consumed []string) bool {
+	type boolFlagger interface{ IsBoolFlag() bool }
+	for i := 0; i < len(consumed); i++ {
+		arg := consumed[i]
+		if arg == "--" {
+			return true
+		}
+		if strings.Contains(arg, "=") {
+			continue
+		}
+		name := strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-")
+		if f := fs.Lookup(name); f != nil {
+			if bf, ok := f.Value.(boolFlagger); ok && bf.IsBoolFlag() {
+				continue
+			}
+			i++
+		}
+	}
+	return false
+}
+
 const usage = `usage: lazyadb [flags]               open the fleet TUI
        lazyadb [flags] props [...]   diff getprop across devices (lazyadb props -h)
        lazyadb [flags] shell CMD     run CMD on every device, report per device (lazyadb shell -h)
