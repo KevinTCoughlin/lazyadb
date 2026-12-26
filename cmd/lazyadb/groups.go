@@ -295,7 +295,9 @@ func stableSerials(ctx context.Context, client *adb.Client, serials []string, st
 				serialno = props[groups.SerialNoProp]
 			}
 		}
-		if serialno == "" || serialno == "unknown" || strings.ContainsFunc(serialno, unicode.IsControl) {
+		if serialno == "" || serialno == "unknown" || strings.ContainsFunc(serialno, func(r rune) bool {
+			return unicode.IsControl(r) || unicode.IsSpace(r)
+		}) {
 			_, _ = fmt.Fprintf(stderr, "lazyadb: %s is a wifi address, and its port changes when the device reconnects; saved as given. Save it while it is attached to store its ro.serialno instead.\n", s)
 			out = append(out, s)
 			continue

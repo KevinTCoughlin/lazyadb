@@ -268,6 +268,57 @@ func TestRunGroupsSaveDetachedWifi(t *testing.T) {
 	}
 }
 
+// A wifi device whose ro.serialno carries whitespace (blank, padded, or
+// space-separated) must fall back to saving the wifi address instead of
+// failing groups.Edit or writing an unreplaceable note comment.
+func TestRunGroupsSaveWhitespaceSerialNoFallsBackToAddr(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	for _, tc := range []struct {
+		name     string
+		serialno string
+	}{
+		{"blank", "   "},
+		{"padded", " R5CT30 "},
+		{"internal space", "bad serial"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := `#!/bin/sh
+case "$*" in
+  start-server) exit 0 ;;
+  "devices -l") printf 'List of devices attached\n10.0.0.9:41234 device model:Pixel_8\n'; exit 0 ;;
+  "-s 10.0.0.9:41234 shell getprop") printf '[ro.serialno]: [%s]\n' '` + tc.serialno + `'; exit 0 ;;
+esac
+exit 1
+`
+			adbPath := filepath.Join(dir, "adb")
+			if err := os.WriteFile(adbPath, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "groups.toml")
+			var out, errOut bytes.Buffer
+			if err := runGroups(context.Background(), adb.New(adbPath), path, []string{"save", "w", "10.0.0.9:41234"}, &out, &errOut); err != nil {
+				t.Fatalf("save failed: %v\nstderr: %s", err, errOut.String())
+			}
+			if !strings.Contains(errOut.String(), "10.0.0.9:41234 is a wifi address") {
+				t.Errorf("stderr = %q, want wifi fallback warning", errOut.String())
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), `serials = ["10.0.0.9:41234"]`) {
+				t.Errorf("file:\n%s", data)
+			}
+			if strings.Contains(string(data), "was attached as") {
+				t.Errorf("unexpected ro.serialno note written:\n%s", data)
+			}
+		})
+	}
+}
+
 func TestRunGroupsUsageErrors(t *testing.T) {
 	client, _ := groupsFleet(t)
 	path := filepath.Join(t.TempDir(), "groups.toml")
