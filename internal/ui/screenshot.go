@@ -36,6 +36,7 @@ type shotStatus struct {
 	seq      int
 	started  time.Time
 	finished time.Time
+	dir      string
 	shot     fleet.Shot
 	err      error
 }
@@ -135,7 +136,7 @@ func (m Model) startShots(dir string) (Model, tea.Cmd) {
 	now := time.Now()
 	cmds := make([]tea.Cmd, 0, len(free))
 	for _, serial := range free {
-		shots[serial] = shotStatus{seq: m.shotSeq, started: now}
+		shots[serial] = shotStatus{seq: m.shotSeq, started: now, dir: abs}
 		cmds = append(cmds, m.capture(m.shotSeq, serial, m.modelOf(serial), abs, now))
 	}
 	m.shots = shots
@@ -237,6 +238,8 @@ func (m Model) shotBar() string {
 	if selected.shot.Path != "" {
 		// Captures from different runs can overlap and save to different directories.
 		dir = filepath.Dir(selected.shot.Path)
+	} else if selected.dir != "" {
+		dir = selected.dir
 	}
 	state := fmt.Sprintf("screenshot → %s  %s", tildeHome(dir), tally)
 	hint := "esc: cancel"

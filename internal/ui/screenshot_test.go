@@ -157,6 +157,38 @@ func TestShotBarShowsSelectedScreenshotsDirectory(t *testing.T) {
 	}
 }
 
+func TestShotBarShowsSelectedDirectoryForRunningAndFailedOverlaps(t *testing.T) {
+	t.Parallel()
+	m := sized(update(modelWithLines(t, 0), devices("a", "b")), 300, 20)
+	first := filepath.Join(t.TempDir(), "first")
+	second := filepath.Join(t.TempDir(), "second")
+
+	m.allDevices = false
+	m.selected = 0
+	m, _ = m.startShots(first)
+
+	m.selected = 1
+	m, _ = m.startShots(second)
+
+	// While "a" is still capturing to first, selecting it must show first, not second.
+	m.selected = 0
+	if bar := ansi.Strip(m.shotBar()); !strings.Contains(bar, "screenshot → "+tildeHome(first)+"  0/2") {
+		t.Errorf("running overlapping shot showed wrong directory: %q (want %q)", bar, tildeHome(first))
+	}
+
+	// If "a" fails, its shot.Path stays empty, so it must still show first.
+	m = m.applyShot(shotMsg{seq: m.shots["a"].seq, serial: "a", err: errors.New("device offline")})
+	if bar := ansi.Strip(m.shotBar()); !strings.Contains(bar, "screenshot → "+tildeHome(first)+"  1/2") {
+		t.Errorf("failed overlapping shot showed wrong directory: %q (want %q)", bar, tildeHome(first))
+	}
+
+	// Selecting "b" still shows second.
+	m.selected = 1
+	if bar := ansi.Strip(m.shotBar()); !strings.Contains(bar, "screenshot → "+tildeHome(second)+"  1/2") {
+		t.Errorf("second overlapping shot showed wrong directory: %q (want %q)", bar, tildeHome(second))
+	}
+}
+
 func TestShotBarKeepsEscapeHintOnFailedRow(t *testing.T) {
 	t.Parallel()
 	m := modelWithLines(t, 0)
