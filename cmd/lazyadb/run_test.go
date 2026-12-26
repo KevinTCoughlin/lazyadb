@@ -184,9 +184,15 @@ func TestLoadKnown(t *testing.T) {
 		t.Fatalf("loadKnown(%q) = %v, %v", path, store, err)
 	}
 
-	// The default lives in the user config dir.
-	config := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", config)
+	// The default lives in the user config dir. Override HOME as well so
+	// macOS (where os.UserConfigDir ignores XDG_CONFIG_HOME) stays inside
+	// the test's temp directory instead of touching the real home directory.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	store, err := loadKnown("")
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +201,7 @@ func TestLoadKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(config, "lazyadb", "known.json")); err != nil {
-		t.Errorf("default store not under XDG_CONFIG_HOME: %v", err)
+		t.Errorf("default store not under user config dir %s: %v", config, err)
 	}
 
 	// With no config dir at all the store lives in memory.
