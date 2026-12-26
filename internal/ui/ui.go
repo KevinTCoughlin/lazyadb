@@ -1155,7 +1155,7 @@ func (m Model) renderInstallStatus(s fleet.InstallStatus) string {
 	case fleet.InstallFailed:
 		label = shortInstallError(s.Err)
 	}
-	return style.Render(glyph+" ") + dimStyle.Render(truncate(label, m.deviceWidth()-6))
+	return style.Render(glyph+" ") + dimStyle.Render(truncate(oneLine(label), m.deviceWidth()-6))
 }
 
 // shortInstallError picks the part of an adb failure worth showing in a 30
@@ -1581,7 +1581,7 @@ func (m Model) unreachableNote() string {
 		msg = fmt.Sprintf("! could not reattach %d known devices: %s", len(m.unreachable), strings.Join(names, ", "))
 	}
 	// The style's padding takes two columns.
-	return truncate(msg, m.width-lipgloss.Width(hint)-2) + hint
+	return truncate(oneLine(msg), m.width-lipgloss.Width(hint)-2) + hint
 }
 
 // knownName is how a saved device is named on screen.
@@ -1599,7 +1599,7 @@ func oneLine(s string) string {
 	var parts []string
 	for _, line := range strings.Split(s, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
-			parts = append(parts, line)
+			parts = append(parts, strings.ReplaceAll(line, "\t", " "))
 		}
 	}
 	return strings.Join(parts, " · ")
