@@ -137,6 +137,26 @@ func TestScreenshotKey(t *testing.T) {
 	}
 }
 
+func TestShotBarShowsSelectedScreenshotsDirectory(t *testing.T) {
+	t.Parallel()
+	m := sized(update(modelWithLines(t, 0), devices("a", "b")), 160, 20)
+	first, second := filepath.Join("captures", "first"), filepath.Join("captures", "second")
+	m.shotAbs = second
+	m.shots = map[string]shotStatus{
+		"a": {finished: time.Now(), shot: fleet.Shot{Path: filepath.Join(first, "a.png")}},
+		"b": {finished: time.Now(), shot: fleet.Shot{Path: filepath.Join(second, "b.png")}},
+	}
+
+	for i, dir := range []string{first, second} {
+		m.selected = i
+		bar := ansi.Strip(m.shotBar())
+		file := filepath.Base(m.shots[m.devices[i].Serial].shot.Path)
+		if !strings.Contains(bar, "screenshot → "+dir+"  2/2") || !strings.Contains(bar, file) {
+			t.Errorf("selected %s: expected its directory %q and filename in %q", file, dir, bar)
+		}
+	}
+}
+
 func TestShotBarKeepsEscapeHintOnFailedRow(t *testing.T) {
 	t.Parallel()
 	m := modelWithLines(t, 0)
