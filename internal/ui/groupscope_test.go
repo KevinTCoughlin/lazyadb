@@ -295,6 +295,65 @@ func TestGroupRulesReadProperties(t *testing.T) {
 	}
 }
 
+// If a device disconnects and reconnects while an earlier property read is
+// still in flight, the reconnected device is read afresh and the stale read's
+// error or pre-disconnect properties are ignored.
+func TestGroupPropsReconnectDropsStaleRead(t *testing.T) {
+	t.Parallel()
+	fake := propsADB(t)
+	fake.set("props-R3CN", "[ro.product.manufacturer]: [Google]\n")
+	fake.set("devices", "R3CN\tdevice\n")
+
+	var model tea.Model = New(t.Context(), fleet.New(adb.New(filepath.Join(fake.dir, "adb")), 1), time.Second, adb.InstallOptions{}, 0, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := loadGroupsFile(t, model.(Model), "[groups.sam]\nmatch = [\"manufacturer=samsung\"]\n")
+	m = update(m, devices("R3CN"))
+
+	// Enter group sam: starts read #1 for R3CN, kept in flight.
+	m = press(m, "a")
+	next, staleCmd := m.Update(keyMsg("a"))
+	m = next.(Model)
+	if staleCmd == nil {
+		t.Fatal("expected initial property read command")
+	}
+	// Run staleCmd now while props-R3CN still reports Google (before the swap),
+	// but deliver its message only after R3CN has disconnected and returned.
+	staleMsg := staleCmd()
+
+	// R3CN drops and reconnects (now a Samsung at the same wifi/serial slot).
+	m = update(m, devices())
+	fake.set("props-R3CN", "[ro.product.manufacturer]: [samsung]\n")
+	next, freshCmd := m.Update(devices("R3CN"))
+	m = next.(Model)
+	if freshCmd == nil {
+		t.Fatal("reconnecting while an old read is in flight did not start a fresh property read")
+	}
+
+	// Deliver the stale read (Google) and also a stale failed read from the
+	// old generation: neither may overwrite the in-flight read or mark R3CN unread.
+	next, _ = m.Update(staleMsg)
+	m = next.(Model)
+	staleErr := staleMsg.(groupPropsMsg)
+	staleErr.results = []fleet.PropsResult{{
+		Device: adb.Device{Serial: "R3CN", State: "device"},
+		Err:    errors.New("error: device offline"),
+	}}
+	next, _ = m.Update(staleErr)
+	m = next.(Model)
+	if h := header(m); !strings.Contains(h, "matching…") || strings.Contains(h, "not read") {
+		t.Errorf("stale read polluted reconnected device state: header %q", h)
+	}
+
+	// Now deliver the fresh read: R3CN is matched into group sam.
+	m = drain(t, m, freshCmd)
+	if h := header(m); !strings.Contains(h, "group sam · 1 device") || strings.Contains(h, "matching…") || strings.Contains(h, "not read") {
+		t.Errorf("after fresh read: header %q", h)
+	}
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "R3CN" {
+		t.Errorf("targets %q, want [R3CN]", got)
+	}
+}
+
 // A wifi device saved by its ro.serialno is found at whatever address it
 // has now.
 func TestGroupFindsAWifiDeviceBySerialNo(t *testing.T) {

@@ -27,8 +27,11 @@ type groupsMsg struct {
 }
 
 // groupPropsMsg is the properties of devices read to match group rules.
+// gen records each serial's propsGen when the read started so results from
+// before a disconnect can be ignored.
 type groupPropsMsg struct {
 	results []fleet.PropsResult
+	gen     map[string]int
 }
 
 // WithGroups sets the groups file that a cycles the log's scope through.
@@ -186,11 +189,13 @@ func (m Model) readGroupProps() tea.Cmd {
 		return nil
 	}
 	var todo []adb.Device
+	gen := make(map[string]int)
 	for _, d := range m.devices {
 		if _, read := m.props[d.Serial]; !d.Online() || read || m.propsErr[d.Serial] != nil || m.propsReading[d.Serial] {
 			continue
 		}
 		m.propsReading[d.Serial] = true
+		gen[d.Serial] = m.propsGen[d.Serial]
 		todo = append(todo, d)
 	}
 	if len(todo) == 0 {
@@ -198,11 +203,12 @@ func (m Model) readGroupProps() tea.Cmd {
 	}
 	f, ctx := m.fleet, m.ctx
 	return func() tea.Msg {
-		return groupPropsMsg{results: f.Props(ctx, todo, selection.PropsTimeout, 0)}
+		return groupPropsMsg{results: f.Props(ctx, todo, selection.PropsTimeout, 0), gen: gen}
 	}
 }
 
-// applyGroupProps stores what a read found, for devices still online.
+// applyGroupProps stores what a read found, for devices still online in the
+// same connection generation.
 func (m Model) applyGroupProps(msg groupPropsMsg) Model {
 	online := make(map[string]bool, len(m.devices))
 	for _, d := range m.devices {
@@ -210,6 +216,9 @@ func (m Model) applyGroupProps(msg groupPropsMsg) Model {
 	}
 	for _, r := range msg.results {
 		serial := r.Device.Serial
+		if msg.gen[serial] != m.propsGen[serial] {
+			continue
+		}
 		delete(m.propsReading, serial)
 		if !online[serial] {
 			continue
@@ -225,7 +234,8 @@ func (m Model) applyGroupProps(msg groupPropsMsg) Model {
 
 // forgetProps drops the properties of devices that are no longer online, so
 // a device that reboots, or a wifi address that comes back as another
-// device, is read afresh.
+// device, is read afresh. Any in-flight read for a disconnected device is
+// invalidated so its late result cannot overwrite a new read.
 func (m Model) forgetProps() Model {
 	online := make(map[string]bool, len(m.devices))
 	for _, d := range m.devices {
@@ -241,6 +251,14 @@ func (m Model) forgetProps() Model {
 	for serial := range m.propsErr {
 		if !online[serial] {
 			delete(m.propsErr, serial)
+		}
+	}
+	for serial := range m.propsReading {
+		if !online[serial] {
+			delete(m.propsReading, serial)
+			if m.propsGen != nil {
+				m.propsGen[serial]++
+			}
 		}
 	}
 	return m

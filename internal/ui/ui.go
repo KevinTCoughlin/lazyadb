@@ -109,12 +109,14 @@ type Model struct {
 	// scoped, whose lines it keeps showing (see groupScope).
 	groupSeen map[string]bool
 	// props are device properties by serial, read to match group rules,
-	// propsErr the devices whose read failed (retried on r), and
-	// propsReading the reads in flight. All three are only ever changed in
-	// Update.
+	// propsErr the devices whose read failed (retried on r), propsReading the
+	// reads in flight, and propsGen the per-serial generation bumped when an
+	// in-flight read is invalidated by a disconnect. All four are only ever
+	// changed in Update.
 	props        map[string]map[string]string
 	propsErr     map[string]error
 	propsReading map[string]bool
+	propsGen     map[string]int
 
 	// polls counts the device listings and mDNS sweeps still running; see
 	// pollState.
@@ -217,6 +219,7 @@ func New(ctx context.Context, f *fleet.Fleet, interval time.Duration, installOpt
 		props:        make(map[string]map[string]string),
 		propsErr:     make(map[string]error),
 		propsReading: make(map[string]bool),
+		propsGen:     make(map[string]int),
 	}
 }
 
