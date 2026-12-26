@@ -485,3 +485,63 @@ func TestEditAppendInlineGroupsDetection(t *testing.T) {
 		t.Errorf("BOM inline groups: err = %v, want inline table error", err)
 	}
 }
+
+func TestEditReplaceQuotedKeysAndHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   string
+	}{
+		{
+			name: "double-quoted serials key",
+			in:   "[groups.lab]\n\"serials\" = [\"OLD\"]\n",
+		},
+		{
+			name: "single-quoted serials key",
+			in:   "[groups.lab]\n'serials' = [\"OLD\"]\n",
+		},
+		{
+			name: "escaped basic-string serials key",
+			in:   "[groups.lab]\n\"\\u0073erials\" = [\"OLD\"]\n",
+		},
+		{
+			name: "double-quoted groups prefix in header",
+			in:   "[\"groups\".lab]\nserials = [\"OLD\"]\n",
+		},
+		{
+			name: "single-quoted groups prefix in header",
+			in:   "['groups'.lab]\nserials = [\"OLD\"]\n",
+		},
+		{
+			name: "quoted groups prefix and quoted serials key",
+			in:   "[\"groups\".\"lab\"]\n\"serials\" = [\n  \"OLD1\",\n  \"OLD2\",\n]\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, err := Parse("g.toml", []byte(tc.in))
+			if err != nil {
+				t.Fatalf("Parse(before) error = %v", err)
+			}
+			if before.Groups["lab"].Line != 1 {
+				t.Errorf("before lab.Line = %d, want 1", before.Groups["lab"].Line)
+			}
+			out, err := Edit("g.toml", []byte(tc.in), "lab", []string{"NEW1", "NEW2"}, nil, true)
+			if err != nil {
+				t.Fatalf("Edit() error = %v", err)
+			}
+			after, err := Parse("g.toml", out)
+			if err != nil {
+				t.Fatalf("Parse(after) error = %v\n%s", err, out)
+			}
+			if !slices.Equal(after.Groups["lab"].Serials, []string{"NEW1", "NEW2"}) {
+				t.Errorf("lab serials = %q, want [NEW1 NEW2]\n%s", after.Groups["lab"].Serials, out)
+			}
+		})
+	}
+
+	// An escaped basic-string top-level inline groups table must still be rejected.
+	escapedInline := "\"\\u0067roups\" = { a = { serials = [\"A1\"] } }\n"
+	_, err := Edit("g.toml", []byte(escapedInline), "b", []string{"B1"}, nil, false)
+	if err == nil || !strings.Contains(err.Error(), "inline table") {
+		t.Errorf("escaped inline groups: err = %v, want inline table error", err)
+	}
+}

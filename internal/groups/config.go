@@ -286,8 +286,11 @@ func quoteKey(name string) string {
 	return tomlString(name)
 }
 
-// headerRE matches a [groups.NAME] table header, with NAME bare or quoted.
-var headerRE = regexp.MustCompile(`^\s*\[\s*groups\s*\.\s*("(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_-]+)\s*\]\s*(?:#.*)?$`)
+// tomlKeyPattern matches one bare, basic-quoted, or literal-quoted TOML key.
+const tomlKeyPattern = `"(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_-]+`
+
+// headerRE matches a [groups.NAME] table header, with either key bare or quoted.
+var headerRE = regexp.MustCompile(`^\s*\[\s*(` + tomlKeyPattern + `)\s*\.\s*(` + tomlKeyPattern + `)\s*\]\s*(?:#.*)?$`)
 
 // headerLine is the 1-based line of the [groups.NAME] header, or 0.
 func headerLine(lines []string, name string) int {
@@ -300,7 +303,7 @@ func headerLine(lines []string, name string) int {
 		}
 		if !st.inValue() {
 			m := headerRE.FindStringSubmatch(strings.TrimRight(line, "\r"))
-			if m != nil && unquoteKey(m[1]) == name {
+			if m != nil && unquoteKey(m[1]) == "groups" && unquoteKey(m[2]) == name {
 				return i + 1
 			}
 		}
