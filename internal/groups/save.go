@@ -115,7 +115,7 @@ func Edit(path string, data []byte, name string, serials []string, notes []strin
 	replacement := rep.String()
 	st = tomlState{}
 	for i := header; i < end; i++ {
-		if !st.inValue() && serialsKey.MatchString(lines[i]) {
+		if !st.inValue() && lineAssignsKey(lines[i], "serials") {
 			// Our own notes about the old serials go with them.
 			from := i
 			for from > header && NoteRE.MatchString(strings.TrimRight(lines[from-1], "\r\n")) {
@@ -145,8 +145,14 @@ func Edit(path string, data []byte, name string, serials []string, notes []strin
 	return out, nil
 }
 
-// inlineGroups finds a top-level groups = { ... } inline table.
-var inlineGroups = regexp.MustCompile(`^[ \t]*(groups|"groups"|'groups')[ \t]*=`)
+// assignKey matches a key assignment at the start of a line, with the key
+// bare or quoted.
+var assignKey = regexp.MustCompile(`^[ \t]*(` + tomlKeyPattern + `)[ \t]*=`)
+
+func lineAssignsKey(line, key string) bool {
+	m := assignKey.FindStringSubmatch(line)
+	return m != nil && unquoteKey(m[1]) == key
+}
 
 // hasInlineGroups reports whether lines define groups as a top-level inline
 // table before any [table] header, ignoring lines inside multiline strings
@@ -161,7 +167,7 @@ func hasInlineGroups(lines []string) bool {
 			if strings.HasPrefix(strings.TrimSpace(line), "[") {
 				return false
 			}
-			if inlineGroups.MatchString(line) {
+			if lineAssignsKey(line, "groups") {
 				return true
 			}
 		}
@@ -176,8 +182,6 @@ var NoteRE = regexp.MustCompile(`^# \S+ was attached as \S+$`)
 
 // Note is the comment recording that serialno was attached as addr.
 func Note(serialno, addr string) string { return serialno + " was attached as " + addr }
-
-var serialsKey = regexp.MustCompile(`^\s*serials\s*=`)
 
 // tomlState tracks whether scanning TOML line by line is currently inside a
 // multi-line string or an open array, so lines inside values that look like
