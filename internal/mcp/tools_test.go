@@ -565,6 +565,34 @@ func TestSelectionErrors(t *testing.T) {
 	}
 }
 
+// Passing a non-empty serials or groups list whose items are all blank/commas
+// must fail rather than silently widening to the entire fleet or all groups.
+func TestRejectEmptySelectors(t *testing.T) {
+	s, calls := fleetSession(t, true)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"get_props", map[string]any{"serials": []string{""}}, "serials"},
+		{"get_props", map[string]any{"groups": []string{" , "}}, "groups"},
+		{"diff_props", map[string]any{"serials": []string{",,"}}, "serials"},
+		{"diff_props", map[string]any{"groups": []string{""}}, "groups"},
+		{"read_logcat", map[string]any{"serials": []string{"   "}}, "serials"},
+		{"read_logcat", map[string]any{"groups": []string{", ,"}}, "groups"},
+		{"list_groups", map[string]any{"groups": []string{" , "}}, "groups"},
+		{"run_shell", map[string]any{"command": "echo hi", "serials": []string{"R5CT30"}, "groups": []string{" , "}}, "groups"},
+	} {
+		if msg := callError(t, s, tc.tool, tc.args); !strings.Contains(msg, tc.want) {
+			t.Errorf("%s(%v): got error %q, want mention of %q", tc.tool, tc.args, msg, tc.want)
+		}
+	}
+	if _, err := os.Stat(calls); err == nil {
+		log, _ := os.ReadFile(calls)
+		t.Errorf("empty selector calls ran adb:\n%s", log)
+	}
+}
+
 func TestNoDevicesAttached(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake adb script is POSIX-only")
