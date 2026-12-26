@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.7](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.6...v0.4.7) (2026-12-26)
+
+
+### Fixed
+
+* **cli:** reject empty device selectors ([#104](https://github.com/KevinTCoughlin/lazyadb/issues/104)) ([f790acc](https://github.com/KevinTCoughlin/lazyadb/commit/f790acc666bd34500f07c1fad72024ebce2ff3f5))
+* **cli:** stop parsing flags after -- in props and groups save ([#101](https://github.com/KevinTCoughlin/lazyadb/issues/101)) ([de0d02c](https://github.com/KevinTCoughlin/lazyadb/commit/de0d02c897a3aa8677c41fa52b2409901d998e62))
+* **groups:** check top-level inline groups table with TOML state ([#99](https://github.com/KevinTCoughlin/lazyadb/issues/99)) ([0eeec34](https://github.com/KevinTCoughlin/lazyadb/commit/0eeec34f575fcc1305b12187d58e8d6128026f21))
+* **groups:** handle quoted TOML keys and headers in Edit and headerLine ([#102](https://github.com/KevinTCoughlin/lazyadb/issues/102)) ([43022ac](https://github.com/KevinTCoughlin/lazyadb/commit/43022acdf30e3ad95b897b663e8d54951bec594c))
+* **groups:** match Unicode model names without regard to case ([#92](https://github.com/KevinTCoughlin/lazyadb/issues/92)) ([d8cd91a](https://github.com/KevinTCoughlin/lazyadb/commit/d8cd91aef38d7d69770b98e5e7dd5568f45c7082))
+* **logbuf:** keep different log levels out of the same stack trace ([#94](https://github.com/KevinTCoughlin/lazyadb/issues/94)) ([5f25b15](https://github.com/KevinTCoughlin/lazyadb/commit/5f25b15fcc238e8af1174143f8685282a89f78fc))
+* **logcat:** keep stack traces separate across a pause ([#100](https://github.com/KevinTCoughlin/lazyadb/issues/100)) ([1e7f413](https://github.com/KevinTCoughlin/lazyadb/commit/1e7f41390d8dd7b0a9e5c50203f2919f9ef48385))
+* **test:** isolate HOME in TestLoadKnown and use POSIX printf in TestRunShellText ([#103](https://github.com/KevinTCoughlin/lazyadb/issues/103)) ([053dfcb](https://github.com/KevinTCoughlin/lazyadb/commit/053dfcb0526d5edbdad9927956a051e45e5ba027))
+* **ui:** expand stack-frame tabs before truncation ([#89](https://github.com/KevinTCoughlin/lazyadb/issues/89)) ([0ddbf19](https://github.com/KevinTCoughlin/lazyadb/commit/0ddbf19696d950086cbc92c733cde2e04bf6c194))
+* **ui:** keep the cursor visible in long log filters ([#93](https://github.com/KevinTCoughlin/lazyadb/issues/93)) ([5d2e812](https://github.com/KevinTCoughlin/lazyadb/commit/5d2e81207576974878f4ce56c915fb5fe7efa468))
+* **ui:** keep the cursor visible in long prompt inputs ([#97](https://github.com/KevinTCoughlin/lazyadb/issues/97)) ([ae51cf8](https://github.com/KevinTCoughlin/lazyadb/commit/ae51cf876e94c719e3d57c631fc7cb08d2c66d34))
+* **ui:** use the available width for stack frames ([#91](https://github.com/KevinTCoughlin/lazyadb/issues/91)) ([0dc47c9](https://github.com/KevinTCoughlin/lazyadb/commit/0dc47c9b7281169d91c5ee7e8f10b3e562a09346))
+
 ## [0.4.6](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.5...v0.4.6) (2026-12-24)
 
 
