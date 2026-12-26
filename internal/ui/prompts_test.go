@@ -106,6 +106,50 @@ func TestFilterPromptKeepsLongQueryCursorVisible(t *testing.T) {
 	}
 }
 
+func TestPromptsKeepLongInputCursorVisible(t *testing.T) {
+	t.Parallel()
+	status := func(m Model) string {
+		view := m.View()
+		return view[strings.LastIndexByte(view, '\n')+1:]
+	}
+	longVal := "start-" + strings.Repeat("x", 160) + "-end"
+	for _, tc := range []struct {
+		name      string
+		mode      mode
+		pairPanel bool
+		pairAddr  string
+	}{
+		{name: "install", mode: modeInstallPrompt},
+		{name: "screenshot", mode: modeShotPrompt},
+		{name: "pair address", mode: modePairAddr, pairPanel: true},
+		{name: "pair code", mode: modePairCode, pairPanel: true, pairAddr: "192.168.1.42:37215"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := modelWithLines(t, 0)
+			m.pairPanel = tc.pairPanel
+			m.pairAddr = tc.pairAddr
+			m = m.openPrompt(tc.mode)
+			m = key(t, m, longVal)
+			if bar := status(m); !strings.Contains(bar, "-end") {
+				t.Errorf("end of input hidden at 120 cols: %q", bar)
+			}
+			next, _ := m.Update(tea.WindowSizeMsg{Width: 48, Height: 12})
+			m = next.(Model)
+			if bar := status(m); !strings.Contains(bar, "-end") {
+				t.Errorf("end of input hidden after resize to 48 cols: %q", bar)
+			}
+			next, _ = m.Update(tea.KeyMsg{Type: tea.KeyHome})
+			m = next.(Model)
+			if bar := status(m); !strings.Contains(bar, "start-") {
+				t.Errorf("start of input hidden after Home: %q", bar)
+			}
+			if got := m.input.Value(); got != longVal {
+				t.Errorf("input value = %q, want full %q", got, longVal)
+			}
+		})
+	}
+}
+
 func TestInstallPromptEmptyEscapeAndHome(t *testing.T) {
 	fake := newFakeADB(t)
 	home := t.TempDir()

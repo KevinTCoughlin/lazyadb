@@ -267,7 +267,8 @@ func (m Model) shotPrompt() string {
 	if busy > 0 {
 		scope += fmt.Sprintf(", %d busy", busy)
 	}
-	return statusStyle.Render("screenshot " + scope + " → dir: " + m.input.View() + "  enter: capture  esc: cancel")
+	prefix := "screenshot " + scope + " → dir: "
+	return statusStyle.Render(prefix + m.promptInputView(prefix) + "  enter: capture  esc: cancel")
 }
 
 // errTail is the part of an adb failure worth a 24-column panel row: adb
