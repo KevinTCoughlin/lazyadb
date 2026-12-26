@@ -53,6 +53,8 @@ func TestParseRuleErrors(t *testing.T) {
 		{"model=a ro.product.model=b", "model appears twice"},
 		{"'model'=x", "is not KEY=VALUE"},
 		{"model='a\x01'", "control character"},
+		{"model='a\u009b2J'", "control character"},
+		{"model=a\u009d52;c;YQ==", "control character"},
 		{"ro.bad/name=x", "unknown key"},
 	} {
 		_, err := ParseRule(tc.in)

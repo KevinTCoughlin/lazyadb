@@ -9,8 +9,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
+	"github.com/kevintcoughlin/lazyadb/internal/groups"
 )
 
 func TestSelectionFlagsRejectEmptyLists(t *testing.T) {
@@ -341,5 +343,29 @@ func TestRunGroupsSaveDoubleDashTerminator(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "[groups.lab]\nserials = [\"-replace\"]\n") {
 		t.Errorf("file:\n%s", data)
+	}
+}
+
+func TestWriteGroupsSanitizesMemberReason(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	resolved := []groups.Resolution{{
+		Group: groups.Group{
+			Name:  "lab",
+			Rules: []groups.Rule{{Terms: []groups.Term{{Key: "ro.product.model", Value: "Pixel\u009b2J"}}}},
+		},
+		Members: []groups.Member{{
+			Device: adb.Device{Serial: "10.0.0.9:41234", State: "device", Model: "Pixel_8"},
+			Why:    groups.SerialNoProp + " \x1b]52;c;YQ==\x07",
+		}},
+	}}
+	if err := writeGroups(&out, "/tmp/groups.toml", resolved); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	for _, r := range got {
+		if r != '\n' && unicode.IsControl(r) {
+			t.Fatalf("writeGroups emitted raw control rune %U in output:\n%q", r, got)
+		}
 	}
 }
