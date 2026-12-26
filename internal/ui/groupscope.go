@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -268,7 +269,7 @@ func (m Model) forgetProps() Model {
 // its devices are attached, and whether some are still being matched.
 func (s groupScope) header() string {
 	attached := len(s.res.Members)
-	text := "group " + s.res.Group.Name
+	text := "group " + strings.ReplaceAll(adb.CleanLine(s.res.Group.Name), "\t", " ")
 	switch missing := len(s.res.Missing); {
 	case missing > 0:
 		text += fmt.Sprintf(" · %d of %d attached", attached, attached+missing)
