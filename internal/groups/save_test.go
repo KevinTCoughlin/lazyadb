@@ -429,3 +429,59 @@ func TestEditReplaceIgnoresMultilineStrings(t *testing.T) {
 		t.Errorf("b description changed: %q", cfg.Groups["b"].Description)
 	}
 }
+
+func TestEditAppendInlineGroupsDetection(t *testing.T) {
+	// A multiline description containing a line starting with "groups =" must
+	// not be mistaken for a top-level inline groups table.
+	for _, tc := range []struct {
+		name string
+		in   string
+	}{
+		{
+			name: "multiline basic string under table header",
+			in: strings.Join([]string{
+				"[groups.a]",
+				`description = """`,
+				`groups = desk phones`,
+				`"""`,
+				`serials = ["A1"]`,
+				"",
+			}, "\n"),
+		},
+		{
+			name: "multiline literal string under dotted root key",
+			in: strings.Join([]string{
+				`groups.a.description = '''`,
+				`groups = desk phones`,
+				`'''`,
+				`groups.a.serials = ["A1"]`,
+				"",
+			}, "\n"),
+		},
+		{
+			name: "group named groups inside [groups] table",
+			in:   "[groups]\ngroups = { serials = [\"A1\"] }\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := Edit("g.toml", []byte(tc.in), "b", []string{"B1"}, nil, false)
+			if err != nil {
+				t.Fatalf("Edit() error = %v", err)
+			}
+			cfg, err := Parse("g.toml", out)
+			if err != nil {
+				t.Fatalf("Parse() error = %v", err)
+			}
+			if !slices.Equal(cfg.Groups["b"].Serials, []string{"B1"}) {
+				t.Errorf("b serials = %q, want [B1]", cfg.Groups["b"].Serials)
+			}
+		})
+	}
+
+	// A UTF-8 BOM before a top-level inline groups table must still be rejected.
+	bomInline := "\ufeffgroups = { a = { serials = [\"A1\"] } }\n"
+	_, err := Edit("g.toml", []byte(bomInline), "b", []string{"B1"}, nil, false)
+	if err == nil || !strings.Contains(err.Error(), "inline table") {
+		t.Errorf("BOM inline groups: err = %v, want inline table error", err)
+	}
+}

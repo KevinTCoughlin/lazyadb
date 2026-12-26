@@ -64,7 +64,7 @@ func Edit(path string, data []byte, name string, serials []string, notes []strin
 	assignment := "serials = " + tomlList(serials)
 
 	if _, exists := old.Groups[name]; !exists {
-		if inlineGroups.Match(data) {
+		if hasInlineGroups(strings.Split(string(data), "\n")) {
 			return nil, fmt.Errorf("cannot append group %q to %s: its groups are an inline table, which TOML does not let a [groups.%s] table add to; add it by hand", name, path, name)
 		}
 		var b strings.Builder
@@ -146,7 +146,29 @@ func Edit(path string, data []byte, name string, serials []string, notes []strin
 }
 
 // inlineGroups finds a top-level groups = { ... } inline table.
-var inlineGroups = regexp.MustCompile(`(?m)^[ \t]*(groups|"groups"|'groups')[ \t]*=`)
+var inlineGroups = regexp.MustCompile(`^[ \t]*(groups|"groups"|'groups')[ \t]*=`)
+
+// hasInlineGroups reports whether lines define groups as a top-level inline
+// table before any [table] header, ignoring lines inside multiline strings
+// or open arrays.
+func hasInlineGroups(lines []string) bool {
+	var st tomlState
+	for i, line := range lines {
+		if i == 0 {
+			line = strings.TrimPrefix(line, "\ufeff")
+		}
+		if !st.inValue() {
+			if strings.HasPrefix(strings.TrimSpace(line), "[") {
+				return false
+			}
+			if inlineGroups.MatchString(line) {
+				return true
+			}
+		}
+		st.advance(line)
+	}
+	return false
+}
 
 // NoteRE matches the comment SaveGroup writes above serials for a wifi
 // device saved by its ro.serialno (see Note).
