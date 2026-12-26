@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"flag"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,25 @@ import (
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 )
+
+func TestSelectionFlagsRejectEmptyLists(t *testing.T) {
+	for _, tc := range []struct{ option, value string }{
+		{"-s", ""},
+		{"-g", ",,"},
+		{"-group", " , "},
+	} {
+		t.Run(tc.option, func(t *testing.T) {
+			fs := flag.NewFlagSet("selection", flag.ContinueOnError)
+			var diagnostics bytes.Buffer
+			fs.SetOutput(&diagnostics)
+			var sel selectFlags
+			sel.addFlags(fs, "select")
+			if err := fs.Parse([]string{tc.option, tc.value}); err == nil {
+				t.Fatalf("%s %q was accepted and would select the whole fleet", tc.option, tc.value)
+			}
+		})
+	}
+}
 
 // groupsFleet writes a fake adb: a Samsung on USB, an unauthorized device,
 // an emulator, and a Pixel on wifi whose ro.serialno is 3A2B1C. getprop

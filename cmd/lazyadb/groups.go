@@ -55,11 +55,19 @@ type selectFlags struct {
 // addFlags registers -s SERIAL and -g/-group NAME on fs.
 func (s *selectFlags) addFlags(fs *flag.FlagSet, verb string) {
 	fs.Func("s", "only `SERIAL` (repeatable, or comma-separated)", func(value string) error {
-		s.serials = append(s.serials, selection.SplitList(value)...)
+		serials := selection.SplitList(value)
+		if len(serials) == 0 {
+			return errors.New("expected at least one serial")
+		}
+		s.serials = append(s.serials, serials...)
 		return nil
 	})
 	group := func(value string) error {
-		s.groups = append(s.groups, selection.SplitList(value)...)
+		groups := selection.SplitList(value)
+		if len(groups) == 0 {
+			return errors.New("expected at least one group name")
+		}
+		s.groups = append(s.groups, groups...)
 		return nil
 	}
 	fs.Func("g", verb+" the devices of group `NAME` (repeatable, or comma-separated; see lazyadb groups)", group)
