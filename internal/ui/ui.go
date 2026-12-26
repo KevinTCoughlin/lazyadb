@@ -1435,25 +1435,32 @@ func (m Model) indexOf(serial string) int {
 	return 0
 }
 
+// promptInputView renders m.input sized to the status-bar columns remaining
+// after prefix, so clipping the status row doesn't hide the cursor and the
+// text being edited.
+func (m Model) promptInputView(prefix string) string {
+	input := m.input
+	view := input.View()
+	room := m.width - statusStyle.GetHorizontalPadding() - lipgloss.Width(prefix)
+	if room > 1 && lipgloss.Width(view) > room {
+		pos := input.Position()
+		input.Width = room - 1 // leave a cell for the cursor at the end
+		input.CursorEnd()
+		input.SetCursor(pos)
+		view = input.View()
+	}
+	return view
+}
+
 func (m Model) statusBar() string {
 	switch m.mode {
 	case modeFilter:
-		input := m.input
-		view := input.View()
-		room := m.width - statusStyle.GetHorizontalPadding() - 1 // slash
-		if room > 1 && lipgloss.Width(view) > room {
-			// Reflow a copy at the current size so clipping the status row
-			// doesn't hide the cursor and the text being edited.
-			pos := input.Position()
-			input.Width = room - 1 // leave a cell for the cursor at the end
-			input.CursorEnd()
-			input.SetCursor(pos)
-			view = input.View()
-		}
-		return statusStyle.Render("/" + view + "  pkg:NAME or pid:N for a process  enter: apply  esc: clear")
+		const prefix = "/"
+		return statusStyle.Render(prefix + m.promptInputView(prefix) + "  pkg:NAME or pid:N for a process  enter: apply  esc: clear")
 	case modeInstallPrompt:
 		scope := fmt.Sprintf("%d device(s)", len(m.scopeTargets()))
-		return statusStyle.Render("install apk → " + scope + ": " + m.input.View() + "  enter: run  esc: cancel")
+		prefix := "install apk → " + scope + ": "
+		return statusStyle.Render(prefix + m.promptInputView(prefix) + "  enter: run  esc: cancel")
 	case modeShotPrompt:
 		return m.shotPrompt()
 	}

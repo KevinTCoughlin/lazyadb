@@ -537,9 +537,11 @@ func (m Model) pairResultView() string {
 func (m Model) pairStatusBar() string {
 	switch m.mode {
 	case modePairCode:
-		return statusStyle.Render(fmt.Sprintf("pairing code for %s: %s  enter: pair  esc: cancel", m.pairAddr, m.input.View()))
+		prefix := fmt.Sprintf("pairing code for %s: ", m.pairAddr)
+		return statusStyle.Render(prefix + m.promptInputView(prefix) + "  enter: pair  esc: cancel")
 	case modePairAddr:
-		return statusStyle.Render("device address (host:port): " + m.input.View() + "  enter: next  esc: cancel")
+		const prefix = "device address (host:port): "
+		return statusStyle.Render(prefix + m.promptInputView(prefix) + "  enter: next  esc: cancel")
 	}
 	if m.qr != nil {
 		if m.qr.err != nil {
