@@ -70,6 +70,12 @@ type source struct {
 
 func sourceOf(line fleet.Line) source { return {line.Serial, line.PID} }
 
+// Skip marks a line as dropped without changing stored entries. Later frames
+// from that process must not fold into an entry from before the gap.
+func (b *Buffer) Skip(line fleet.Line) {
+	delete(b.last, sourceOf(line))
+}
+
 // New returns a Buffer holding at most max entries.
 func New(max int) *Buffer {
 	if max <= 0 {
