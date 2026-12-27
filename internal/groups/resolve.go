@@ -94,6 +94,8 @@ func Resolve(groups []Group, devices []adb.Device, props map[string]map[string]s
 		for _, d := range devices {
 			if w := why[d.Serial]; w != "" {
 				res.Members = append(res.Members, Member{Device: d, Why: w})
+				// Duplicate device rows share a serial and should be reported once.
+				delete(why, d.Serial)
 			}
 		}
 		out = append(out, res)
