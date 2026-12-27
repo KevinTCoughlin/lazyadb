@@ -150,6 +150,34 @@ func TestPromptsKeepLongInputCursorVisible(t *testing.T) {
 	}
 }
 
+func TestInstallPromptKeepsPathVisibleInNarrowTerminal(t *testing.T) {
+	t.Parallel()
+	m := update(modelWithLines(t, 0), devices("a", "b"))
+	m = sized(m, 24, 12)
+	m = key(t, m, "i")
+	path := "/start/" + strings.Repeat("x", 48) + "/app.apk"
+	m = key(t, m, path)
+	status := func(m Model) string {
+		view := m.View()
+		return view[strings.LastIndexByte(view, '\n')+1:]
+	}
+	if bar := status(m); !strings.Contains(bar, "install (2): ") || !strings.Contains(bar, "/app.apk") {
+		t.Errorf("narrow prompt hid the target count or path at the cursor: %q", bar)
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	m = next.(Model)
+	if bar := status(m); !strings.Contains(bar, "/start/") {
+		t.Errorf("narrow prompt hid the start of the path after Home: %q", bar)
+	}
+	m = sized(m, 60, 12)
+	if bar := status(m); !strings.Contains(bar, "install apk → 2 device(s): /start/") {
+		t.Errorf("wide prompt did not restore the full label and path: %q", bar)
+	}
+	if m.input.Value() != path {
+		t.Errorf("input value = %q, want %q", m.input.Value(), path)
+	}
+}
+
 func TestInstallPromptEmptyEscapeAndHome(t *testing.T) {
 	fake := newFakeADB(t)
 	home := t.TempDir()
