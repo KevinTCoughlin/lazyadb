@@ -1083,11 +1083,12 @@ func (m Model) devicePanel(height int) string {
 				}
 			}
 		}
+		label := strings.ReplaceAll(d.Label(), "\t", " ")
 		if m.logs.Muted(d.Serial) {
-			name := truncate(d.Label(), nameWidth-len(mutedMarker))
+			name := truncate(label, nameWidth-len(mutedMarker))
 			b.WriteString(style.Render(marker+name) + mutedStyle.Render(mutedMarker))
 		} else {
-			b.WriteString(style.Render(marker + truncate(d.Label(), nameWidth)))
+			b.WriteString(style.Render(marker + truncate(label, nameWidth)))
 		}
 		b.WriteString("\n")
 
@@ -1099,7 +1100,7 @@ func (m Model) devicePanel(height int) string {
 		} else if status, ok := statuses[d.Serial]; ok {
 			b.WriteString("  " + m.renderInstallStatus(status))
 		} else {
-			b.WriteString(dimStyle.Render("  " + truncate(stateLabel(d), m.deviceWidth()-4)))
+			b.WriteString(dimStyle.Render("  " + truncate(strings.ReplaceAll(stateLabel(d), "\t", " "), m.deviceWidth()-4)))
 		}
 		// A newline after the last row would be one row more than the
 		// panel has.
@@ -1189,11 +1190,11 @@ func (m Model) logPanel(width, height int) string {
 	if group, ok := m.groupScope(); ok {
 		scope = group.header()
 	} else if !m.allDevices && len(m.devices) > 0 {
-		scope = m.devices[m.selected].Label()
+		scope = strings.ReplaceAll(m.devices[m.selected].Label(), "\t", " ")
 	}
 	header := titleStyle.Render("LOGCAT") + dimStyle.Render("  "+scope)
 	if m.filter != "" {
-		header += dimStyle.Render("  /" + m.filter)
+		header += dimStyle.Render("  /" + strings.ReplaceAll(m.filter, "\t", " "))
 	}
 
 	if m.minLevel != 0 {
@@ -1404,7 +1405,7 @@ func (m Model) renderEntry(entry *logbuf.Entry, width int, selected bool) string
 func (m Model) renderLine(line fleet.Line, width int) string {
 	// The device column is what makes a merged fleet log readable; each
 	// device gets a stable color derived from its position in the list.
-	device := truncate(m.labelFor(line.Serial), 10)
+	device := truncate(strings.ReplaceAll(m.labelFor(line.Serial), "\t", " "), 10)
 	col := deviceStyle(m.indexOf(line.Serial)).Render(padRight(device, 10))
 	level := levelStyle(line.Level).Render(string(levelRune(line.Level)))
 
@@ -1414,7 +1415,7 @@ func (m Model) renderLine(line fleet.Line, width int) string {
 	if line.Tag != "" {
 		// The PID is shown, as logcat does, because a pid: filter is no use
 		// if you can't see which number to filter on.
-		tag := clipText(line.Tag, width)
+		tag := strings.ReplaceAll(clipText(line.Tag, width), "\t", "    ")
 		if line.PID > 0 {
 			tag += fmt.Sprintf("(%d)", line.PID)
 		}
