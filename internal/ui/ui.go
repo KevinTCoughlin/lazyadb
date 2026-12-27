@@ -1194,7 +1194,7 @@ func (m Model) logPanel(width, height int) string {
 	}
 	header := titleStyle.Render("LOGCAT") + dimStyle.Render("  "+scope)
 	if m.filter != "" {
-		header += dimStyle.Render("  /" + strings.ReplaceAll(m.filter, "\t", " "))
+		header += dimStyle.Render("  /" + oneLine(m.filter))
 	}
 
 	if m.minLevel != 0 {
@@ -1598,12 +1598,15 @@ func knownName(d known.Device) string {
 
 // oneLine fits a message into the single row the status bar has. adb errors
 // can span lines (stderr from a daemon that had to start first, then the
-// reason), and each extra row pushed the top of the screen off.
+// reason), and each extra row pushed the top of the screen off. Control
+// characters are sanitized so paths, errors, or pasted text cannot inject
+// terminal escapes.
 func oneLine(s string) string {
 	var parts []string
+	s = strings.ReplaceAll(s, "\r", "\n")
 	for _, line := range strings.Split(s, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
-			parts = append(parts, strings.ReplaceAll(line, "\t", " "))
+			parts = append(parts, adb.CleanLine(strings.ReplaceAll(line, "\t", " ")))
 		}
 	}
 	return strings.Join(parts, " · ")

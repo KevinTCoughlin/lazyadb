@@ -525,11 +525,11 @@ func (m Model) pairResultView() string {
 	if !r.Connected {
 		return ""
 	}
-	msg := fmt.Sprintf("✓ connected %s", r.ConnectAddr)
+	msg := fmt.Sprintf("✓ connected %s", oneLine(r.ConnectAddr))
 	if r.PairAddr != "" && r.PairAddr != r.ConnectAddr {
 		// Worth showing: the port you connect on is not the port you paired
 		// on, and this is the step the panel exists to remove.
-		msg += dimStyle.Render(fmt.Sprintf("  (paired on %s)", r.PairAddr))
+		msg += dimStyle.Render(fmt.Sprintf("  (paired on %s)", oneLine(r.PairAddr)))
 	}
 	return lipgloss.NewStyle().Foreground(lipgloss.Color("150")).Render(msg)
 }
@@ -537,7 +537,7 @@ func (m Model) pairResultView() string {
 func (m Model) pairStatusBar() string {
 	switch m.mode {
 	case modePairCode:
-		prefix := fmt.Sprintf("pairing code for %s: ", m.pairAddr)
+		prefix := fmt.Sprintf("pairing code for %s: ", oneLine(m.pairAddr))
 		return statusStyle.Render(prefix + m.promptInputView(prefix) + "  enter: pair  esc: cancel")
 	case modePairAddr:
 		const prefix = "device address (host:port): "
