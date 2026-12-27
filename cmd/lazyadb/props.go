@@ -6,12 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 	"github.com/kevintcoughlin/lazyadb/internal/propdiff"
+	"github.com/kevintcoughlin/lazyadb/internal/selection"
 )
 
 const propsUsage = `usage: lazyadb [global flags] props [flags] [serial ...]
@@ -35,11 +35,11 @@ func runProps(ctx context.Context, client *adb.Client, groupsPath string, args [
 	timeout := fs.Duration("timeout", 15*time.Second, "give up on a device that has not answered after this long")
 	var prefixes []string
 	fs.Func("prefix", "only properties starting with `PREFIX` (repeatable, or comma-separated), e.g. ro.build.", func(value string) error {
-		for _, p := range strings.Split(value, ",") {
-			if p = strings.TrimSpace(p); p != "" {
-				prefixes = append(prefixes, p)
-			}
+		found := selection.SplitList(value)
+		if len(found) == 0 {
+			return errors.New("expected at least one prefix")
 		}
+		prefixes = append(prefixes, found...)
 		return nil
 	})
 	var sel selectFlags

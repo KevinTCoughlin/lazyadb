@@ -140,3 +140,19 @@ func TestRunPropsDoubleDashTerminator(t *testing.T) {
 		t.Errorf("devices = %+v", report.Devices)
 	}
 }
+
+func TestRunPropsRejectsEmptyPrefix(t *testing.T) {
+	for _, value := range []string{"", "   ", ",", " , "} {
+		var out, errOut bytes.Buffer
+		err := runProps(context.Background(), fleetADB(t), "", []string{"-prefix", value}, &out, &errOut)
+		if err != errUsage {
+			t.Errorf("-prefix %q: err = %v, want errUsage", value, err)
+		}
+		if !strings.Contains(errOut.String(), "expected at least one prefix") {
+			t.Errorf("-prefix %q: stderr = %q, want mention of empty prefix", value, errOut.String())
+		}
+		if out.Len() != 0 {
+			t.Errorf("-prefix %q: unexpected stdout:\n%s", value, out.String())
+		}
+	}
+}
