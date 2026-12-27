@@ -101,6 +101,16 @@ func splitAll(items []string) []string {
 	return out
 }
 
+// nonEmptyList normalizes a list argument and rejects a non-empty slice that
+// yields no usable values, so a blank filter never silently widens a call.
+func nonEmptyList(items []string, field, noun string) ([]string, error) {
+	out := splitAll(items)
+	if len(items) > 0 && len(out) == 0 {
+		return nil, fmt.Errorf("%s: expected at least one %s", field, noun)
+	}
+	return out, nil
+}
+
 // timeoutArg turns a timeout_seconds argument into a duration: the default
 // when it is missing or not positive, and at most maxTimeout.
 func timeoutArg(seconds float64, def time.Duration) time.Duration {
@@ -381,11 +391,18 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 		if err != nil {
 			return toolError(err)
 		}
+		names, err := nonEmptyList(args.Names, "names", "property name")
+		if err != nil {
+			return toolError(err)
+		}
+		prefixes, err := nonEmptyList(args.Prefixes, "prefixes", "prefix")
+		if err != nil {
+			return toolError(err)
+		}
 		devices, notes, err := t.pick(ctx, sel)
 		if err != nil {
 			return toolError(err)
 		}
-		names, prefixes := splitAll(args.Names), splitAll(args.Prefixes)
 		results := fleet.New(t.client, 1).Props(ctx, devices, timeoutArg(args.TimeoutSeconds, propsTimeout), 0)
 		out := make([]propsDeviceJSON, 0, len(results))
 		for _, r := range results {
@@ -415,12 +432,16 @@ func registerReadOnlyTools(s *sdk.Server, t *tools) {
 		if err != nil {
 			return toolError(err)
 		}
+		prefixes, err := nonEmptyList(args.Prefixes, "prefixes", "prefix")
+		if err != nil {
+			return toolError(err)
+		}
 		devices, notes, err := t.pick(ctx, sel)
 		if err != nil {
 			return toolError(err)
 		}
 		results := fleet.New(t.client, 1).Props(ctx, devices, timeoutArg(args.TimeoutSeconds, propsTimeout), 0)
-		report := propdiff.Compare(results, propdiff.Options{All: args.All, Prefixes: splitAll(args.Prefixes)})
+		report := propdiff.Compare(results, propdiff.Options{All: args.All, Prefixes: prefixes})
 		if report.Devices == nil {
 			report.Devices = []propdiff.Device{}
 		}
