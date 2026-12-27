@@ -207,6 +207,28 @@ func TestWriteTextUnreachablePreservesBinaryAndTruncatedStderr(t *testing.T) {
 	if strings.Contains(buf.String(), "==> ") {
 		t.Errorf("expected redundant unreachable blocks to stay suppressed:\n%s", buf.String())
 	}
+
+	// When two unreachable devices share identical stderr, only suppress the
+	// group if EVERY device's Error already includes that stderr. Otherwise
+	// the second device's stderr would be silently dropped.
+	otherErr := ran("other-err", 0, "", 100*time.Millisecond)
+	otherErr.Result.Exited = false
+	otherErr.Result.Stderr = text("error: closed\n")
+	otherErr.Err = errors.New("connection lost")
+
+	buf.Reset()
+	if err := Build("x", []fleet.ShellResult{adbErr, otherErr}, 0).WriteText(&buf, "-max-output"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"==> all 2 devices (unreachable, partial output) <==\n",
+		"[stderr]\n",
+		"error: closed\n",
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("unshown stderr for other-err dropped; missing %q in:\n%s", want, buf.String())
+		}
+	}
 }
 
 func TestWriteJSON(t *testing.T) {

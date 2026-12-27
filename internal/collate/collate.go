@@ -95,7 +95,8 @@ type Group struct {
 	Outcome  Outcome  `json:"outcome"`
 	ExitCode *int     `json:"exit_code"`
 
-	first int // index of its first device in Report.Devices
+	first   int // index of its first device in Report.Devices
+	indices []int
 }
 
 // Summary counts devices by outcome.
@@ -215,6 +216,7 @@ func group(devices []Device) []Group {
 			groups = append(groups, Group{Outcome: d.Outcome, ExitCode: d.ExitCode, first: i})
 		}
 		groups[g].Devices = append(groups[g].Devices, d.Serial)
+		groups[g].indices = append(groups[g].indices, i)
 	}
 	slices.SortStableFunc(groups, func(a, b Group) int { return len(b.Devices) - len(a.Devices) })
 	return groups
@@ -274,7 +276,7 @@ func (r Report) WriteText(w io.Writer, maxOutputFlag string) error {
 
 	for _, g := range r.Groups {
 		d := r.Devices[g.first]
-		if d.Outcome == Unreachable && d.Stdout.empty() && stderrShownInError(d) {
+		if d.Outcome == Unreachable && d.Stdout.empty() && r.allStderrShownInError(g) {
 			// All it printed was adb's own complaint, which the device
 			// table already shows.
 			continue
@@ -314,6 +316,18 @@ func status(d Device) string {
 	default:
 		return string(d.Outcome)
 	}
+}
+
+func (r Report) allStderrShownInError(g Group) bool {
+	if len(g.indices) == 0 {
+		return stderrShownInError(r.Devices[g.first])
+	}
+	for _, idx := range g.indices {
+		if !stderrShownInError(r.Devices[idx]) {
+			return false
+		}
+	}
+	return true
 }
 
 // stderrShownInError reports whether d.Stderr carries nothing beyond what
