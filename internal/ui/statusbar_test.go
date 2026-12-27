@@ -271,3 +271,39 @@ func TestStatusBarWithTabsFitsWidth(t *testing.T) {
 		t.Errorf("install row overflowed or broke lines (%d cells, max %d): %q", ansi.StringWidth(row), m.deviceWidth()-4, row)
 	}
 }
+
+func TestStatusBarSanitizesInstallAPKAndShotDir(t *testing.T) {
+	t.Parallel()
+	const width = 80
+
+	// shotBar: controls, tabs, and newlines in the save directory must not
+	// inject escapes, wrap onto extra rows, or push esc: dismiss past width.
+	m := sized(modelWithLines(t, 0), width, 20)
+	m = update(m, devices("a"))
+	m.shotAbs = "/tmp/shots\t\t\x1b]52;c;YQ==\x07\nline2"
+	m.shots = map[string]shotStatus{
+		"a": {finished: time.Now(), err: errors.New("failed")},
+	}
+	bar := m.shotBar()
+	if strings.Contains(bar, "\x1b]52;") {
+		t.Errorf("shotBar emitted raw OSC 52 from dir: %q", bar)
+	}
+	stripped := ansi.Strip(bar)
+	if strings.ContainsAny(stripped, "\n\t") || ansi.StringWidth(stripped) > width || !strings.HasSuffix(strings.TrimSpace(stripped), "esc: dismiss") {
+		t.Errorf("shotBar dir broke layout (width %d, max %d): %q", ansi.StringWidth(stripped), width, stripped)
+	}
+
+	// statusBar (install): controls, tabs, and newlines in the APK basename
+	// must be sanitized so they cannot inject escapes or break the bar.
+	m = sized(modelWithLines(t, 0), width, 20)
+	m = update(m, devices("a"))
+	m.install = &fleet.InstallRun{APK: "/tmp/app\t\t\x1b]52;c;YQ==\x07\nline2.apk"}
+	bar = m.statusBar()
+	if strings.Contains(bar, "\x1b]52;") {
+		t.Errorf("install statusBar emitted raw OSC 52 from APK name: %q", bar)
+	}
+	stripped = ansi.Strip(bar)
+	if strings.ContainsAny(stripped, "\n\t") || ansi.StringWidth(stripped) > width || !strings.HasSuffix(strings.TrimSpace(stripped), "esc: dismiss") {
+		t.Errorf("install statusBar APK name broke layout (width %d, max %d): %q", ansi.StringWidth(stripped), width, stripped)
+	}
+}

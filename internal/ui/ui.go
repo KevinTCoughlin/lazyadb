@@ -1499,7 +1499,7 @@ func (m Model) statusBar() string {
 		if failed > 0 {
 			tally += fmt.Sprintf("  %d failed", failed)
 		}
-		state := fmt.Sprintf("install %s  %s", filepath.Base(m.install.APK), tally)
+		state := fmt.Sprintf("install %s  %s", adb.CleanLine(oneLine(filepath.Base(m.install.APK))), tally)
 		hint := "esc: cancel"
 		if done == total {
 			hint = "esc: dismiss"

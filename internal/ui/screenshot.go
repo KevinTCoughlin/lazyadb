@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/kevintcoughlin/lazyadb/internal/adb"
 	"github.com/kevintcoughlin/lazyadb/internal/fleet"
 )
 
@@ -241,7 +242,7 @@ func (m Model) shotBar() string {
 	} else if selected.dir != "" {
 		dir = selected.dir
 	}
-	state := fmt.Sprintf("screenshot → %s  %s", tildeHome(dir), tally)
+	state := fmt.Sprintf("screenshot → %s  %s", adb.CleanLine(oneLine(tildeHome(dir))), tally)
 	hint := "esc: cancel"
 	if done == total {
 		hint = "esc: dismiss"
