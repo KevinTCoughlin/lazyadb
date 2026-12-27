@@ -70,13 +70,15 @@ func (f *Fleet) reconnectOne(ctx context.Context, device known.Device, services 
 
 	// Prefer a live mDNS advertisement for this device ID over the stored
 	// address, since the port it carries is the current one.
-	for _, svc := range services {
-		if svc.Connectable() && svc.DeviceID() == device.DeviceID {
-			if svc.Addr != device.Addr {
-				result.Rediscovered = true
+	if device.DeviceID != "" {
+		for _, svc := range services {
+			if svc.Connectable() && svc.DeviceID() == device.DeviceID {
+				if svc.Addr != device.Addr {
+					result.Rediscovered = true
+				}
+				result.Addr = svc.Addr
+				break
 			}
-			result.Addr = svc.Addr
-			break
 		}
 	}
 

@@ -182,3 +182,33 @@ func TestConnectStoredUsesSavedAddress(t *testing.T) {
 		t.Fatalf("Connected = false, err = %v", r.Err)
 	}
 }
+
+// An empty DeviceID must never match an unrecognized mDNS service whose
+// DeviceID() is also empty, or Reconnect redirects to an unrelated device.
+func TestReconnectIgnoresEmptyDeviceID(t *testing.T) {
+	script := `
+case "$1" in
+  devices) echo "List of devices attached" ;;
+  mdns)
+    echo "List of discovered mdns services"
+    echo "adb--xyz	_adb-tls-connect._tcp	10.0.0.99:51999"
+    ;;
+  connect) echo "connected to $2" ;;
+esac
+`
+	f := New(adb.New(fakePairADB(t, script)), 8)
+
+	results := f.Reconnect(context.Background(), []known.Device{
+		{DeviceID: "", Addr: "10.0.0.5:42137"},
+		{DeviceID: ""},
+	})
+	if len(results) != 2 {
+		t.Fatalf("got %d results, want 2", len(results))
+	}
+	if results[0].Addr != "10.0.0.5:42137" || results[0].Rediscovered {
+		t.Errorf("with saved addr: got Addr=%q Rediscovered=%v, want saved addr and false", results[0].Addr, results[0].Rediscovered)
+	}
+	if results[1].Connected || results[1].Err == nil || !strings.Contains(results[1].Err.Error(), "no address") {
+		t.Errorf("without saved addr: got %+v, want no-address error", results[1])
+	}
+}
