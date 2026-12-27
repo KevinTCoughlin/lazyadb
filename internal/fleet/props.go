@@ -44,12 +44,12 @@ func (f *Fleet) Props(ctx context.Context, devices []adb.Device, timeout time.Du
 	return results
 }
 
-// sortedBySerial returns a copy of devices in serial order, the order every
-// fan-out reports in.
+// sortedBySerial returns a copy of devices in serial order, with each serial
+// kept once, the order every fan-out reports in.
 func sortedBySerial(devices []adb.Device) []adb.Device {
 	sorted := slices.Clone(devices)
 	slices.SortStableFunc(sorted, func(a, b adb.Device) int { return strings.Compare(a.Serial, b.Serial) })
-	return sorted
+	return slices.CompactFunc(sorted, func(a, b adb.Device) bool { return a.Serial == b.Serial })
 }
 
 // forEachDevice is the fan-out behind Props and Shell. It calls do once for

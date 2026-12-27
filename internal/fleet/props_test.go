@@ -129,3 +129,58 @@ func TestPropsCancelBeforeStartSkipsDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestFanOutDeduplicatesSerials(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+echo "$2 $3" >> '` + calls + `'
+case "$3" in
+  logcat) printf '12-14 10:00:00.000 I/Tag: ok\n' ;;
+  *)
+    case "$4" in
+      getprop) printf '[ro.build.version.sdk]: [36]\n' ;;
+      *) sh -c "$4" ;;
+    esac
+    ;;
+esac
+`
+	adbPath := filepath.Join(dir, "adb")
+	if err := os.WriteFile(adbPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := New(adb.New(adbPath), 1)
+	devices := []adb.Device{
+		{Serial: "b", State: "device"},
+		{Serial: "a", State: "device"},
+		{Serial: "b", State: "device"},
+		{Serial: "a", State: "device"},
+	}
+
+	props := f.Props(context.Background(), devices, 0, 0)
+	if len(props) != 2 || props[0].Device.Serial != "a" || props[1].Device.Serial != "b" {
+		t.Fatalf("Props returned %d results (%+v), want unique [a, b]", len(props), props)
+	}
+
+	shell := f.Shell(context.Background(), devices, "echo ok", adb.ShellOptions{}, 0, 0)
+	if len(shell) != 2 || shell[0].Device.Serial != "a" || shell[1].Device.Serial != "b" {
+		t.Fatalf("Shell returned %d results (%+v), want unique [a, b]", len(shell), shell)
+	}
+
+	dump := f.Dump(context.Background(), devices, 10, 0, 0)
+	if len(dump) != 2 || dump[0].Device.Serial != "a" || dump[1].Device.Serial != "b" {
+		t.Fatalf("Dump returned %d results (%+v), want unique [a, b]", len(dump), dump)
+	}
+
+	raw, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("got %d adb calls, want 6 (one per serial per fan-out):\n%s", len(lines), raw)
+	}
+}
