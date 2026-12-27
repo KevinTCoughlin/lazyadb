@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.4.7](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.6...v0.4.7) (2026-12-27)
+
+
+### Fixed
+
+* **cli:** reject empty -prefix filters in props ([#118](https://github.com/KevinTCoughlin/lazyadb/issues/118)) ([bbf5ff7](https://github.com/KevinTCoughlin/lazyadb/commit/bbf5ff75ee790b532ea16ad2406415ecf8a346c3))
+* **cli:** reject empty device selectors ([#104](https://github.com/KevinTCoughlin/lazyadb/issues/104)) ([f790acc](https://github.com/KevinTCoughlin/lazyadb/commit/f790acc666bd34500f07c1fad72024ebce2ff3f5))
+* **cli:** stop parsing flags after -- in props and groups save ([#101](https://github.com/KevinTCoughlin/lazyadb/issues/101)) ([de0d02c](https://github.com/KevinTCoughlin/lazyadb/commit/de0d02c897a3aa8677c41fa52b2409901d998e62))
+* **groups:** check top-level inline groups table with TOML state ([#99](https://github.com/KevinTCoughlin/lazyadb/issues/99)) ([0eeec34](https://github.com/KevinTCoughlin/lazyadb/commit/0eeec34f575fcc1305b12187d58e8d6128026f21))
+* **groups:** handle quoted TOML keys and headers in Edit and headerLine ([#102](https://github.com/KevinTCoughlin/lazyadb/issues/102)) ([43022ac](https://github.com/KevinTCoughlin/lazyadb/commit/43022acdf30e3ad95b897b663e8d54951bec594c))
+* **groups:** match Unicode model names without regard to case ([#92](https://github.com/KevinTCoughlin/lazyadb/issues/92)) ([d8cd91a](https://github.com/KevinTCoughlin/lazyadb/commit/d8cd91aef38d7d69770b98e5e7dd5568f45c7082))
+* **groups:** reject C1 controls in rules and sanitize group list output ([#112](https://github.com/KevinTCoughlin/lazyadb/issues/112)) ([b0340b6](https://github.com/KevinTCoughlin/lazyadb/commit/b0340b6b560bcfda56d3bc53d9cb0acd31a3dd1d))
+* **logbuf:** keep different log levels out of the same stack trace ([#94](https://github.com/KevinTCoughlin/lazyadb/issues/94)) ([5f25b15](https://github.com/KevinTCoughlin/lazyadb/commit/5f25b15fcc238e8af1174143f8685282a89f78fc))
+* **logcat:** keep stack traces separate across a pause ([#100](https://github.com/KevinTCoughlin/lazyadb/issues/100)) ([1e7f413](https://github.com/KevinTCoughlin/lazyadb/commit/1e7f41390d8dd7b0a9e5c50203f2919f9ef48385))
+* **logcat:** preserve tag text when no PID group ends the tag ([#119](https://github.com/KevinTCoughlin/lazyadb/issues/119)) ([2752883](https://github.com/KevinTCoughlin/lazyadb/commit/2752883e6ccc56fb8d8cc2dccb5d22cd59a0bf78))
+* **mcp:** reject empty device and group selectors ([#110](https://github.com/KevinTCoughlin/lazyadb/issues/110)) ([886831d](https://github.com/KevinTCoughlin/lazyadb/commit/886831d82b4c4f5d98522bc41c96731c4fe12d13))
+* **mcp:** reject empty names and prefixes filters ([#115](https://github.com/KevinTCoughlin/lazyadb/issues/115)) ([f51dbdf](https://github.com/KevinTCoughlin/lazyadb/commit/f51dbdfe9b8820616cff2dd3a71a6e49df75e619))
+* **test:** isolate HOME in TestLoadKnown and use POSIX printf in TestRunShellText ([#103](https://github.com/KevinTCoughlin/lazyadb/issues/103)) ([053dfcb](https://github.com/KevinTCoughlin/lazyadb/commit/053dfcb0526d5edbdad9927956a051e45e5ba027))
+* **ui:** drop stale in-flight group property reads across reconnects ([#106](https://github.com/KevinTCoughlin/lazyadb/issues/106)) ([4837272](https://github.com/KevinTCoughlin/lazyadb/commit/4837272dd5ea47b51f3a63c175bb661ae625d3fa))
+* **ui:** expand stack-frame tabs before truncation ([#89](https://github.com/KevinTCoughlin/lazyadb/issues/89)) ([0ddbf19](https://github.com/KevinTCoughlin/lazyadb/commit/0ddbf19696d950086cbc92c733cde2e04bf6c194))
+* **ui:** expand tabs in oneLine before status bar and install truncation ([#105](https://github.com/KevinTCoughlin/lazyadb/issues/105)) ([a01dd28](https://github.com/KevinTCoughlin/lazyadb/commit/a01dd2877c71ab58b1ecbcf17765d478f98fe6ca))
+* **ui:** expand tabs in pairing row text before padding and truncation ([#107](https://github.com/KevinTCoughlin/lazyadb/issues/107)) ([369963f](https://github.com/KevinTCoughlin/lazyadb/commit/369963f363e399dc2c648ee0fc2c52e4edcfba90))
+* **ui:** expand tabs in tags, device labels, states, and filter header ([#114](https://github.com/KevinTCoughlin/lazyadb/issues/114)) ([beee54b](https://github.com/KevinTCoughlin/lazyadb/commit/beee54bcbdadfbf4971c3d8f4971ddb2b11d204c))
+* **ui:** keep per-device save directory on overlapping screenshots ([#113](https://github.com/KevinTCoughlin/lazyadb/issues/113)) ([37419ac](https://github.com/KevinTCoughlin/lazyadb/commit/37419ac71cb0cf350ddd4b487f8c7f44447b1bd7))
+* **ui:** keep the cursor visible in long log filters ([#93](https://github.com/KevinTCoughlin/lazyadb/issues/93)) ([5d2e812](https://github.com/KevinTCoughlin/lazyadb/commit/5d2e81207576974878f4ce56c915fb5fe7efa468))
+* **ui:** keep the cursor visible in long prompt inputs ([#97](https://github.com/KevinTCoughlin/lazyadb/issues/97)) ([ae51cf8](https://github.com/KevinTCoughlin/lazyadb/commit/ae51cf876e94c719e3d57c631fc7cb08d2c66d34))
+* **ui:** sanitize control characters in oneLine, filter header, and pairing status ([#117](https://github.com/KevinTCoughlin/lazyadb/issues/117)) ([ca01bd8](https://github.com/KevinTCoughlin/lazyadb/commit/ca01bd882f0cf67942729dc7ca8d9c3b29eff474))
+* **ui:** sanitize group names in log panel header ([#109](https://github.com/KevinTCoughlin/lazyadb/issues/109)) ([3e8779a](https://github.com/KevinTCoughlin/lazyadb/commit/3e8779a7b2c7b23c6a52f95edc223ce87dfd7014))
+* **ui:** sanitize screenshot directory and install APK name in status bar ([#116](https://github.com/KevinTCoughlin/lazyadb/issues/116)) ([4a28efa](https://github.com/KevinTCoughlin/lazyadb/commit/4a28efad7f04b05eecf164d8d79efd8fc002bd87))
+* **ui:** show the selected screenshot’s save directory ([#111](https://github.com/KevinTCoughlin/lazyadb/issues/111)) ([ad3a226](https://github.com/KevinTCoughlin/lazyadb/commit/ad3a2266d30e68bf79e468f0edf0080f7d9a0b04))
+* **ui:** use the available width for stack frames ([#91](https://github.com/KevinTCoughlin/lazyadb/issues/91)) ([0dc47c9](https://github.com/KevinTCoughlin/lazyadb/commit/0dc47c9b7281169d91c5ee7e8f10b3e562a09346))
+
 ## [0.4.6](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.5...v0.4.6) (2026-12-24)
 
 
