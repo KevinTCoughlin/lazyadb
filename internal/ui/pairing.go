@@ -110,14 +110,16 @@ func pairRows(services []adb.MDNSService, devices []known.Device) []pairRow {
 	advertisingAddrs := make(map[string]bool, len(services))
 	var pairable, connectable []pairRow
 	for _, svc := range services {
-		advertisingIDs[svc.DeviceID()] = true
-		advertisingAddrs[svc.Addr] = true
 		switch {
 		case svc.Pairable():
 			pairable = append(pairable, pairRow{kind: rowPairable, service: svc})
 		case svc.Connectable():
 			connectable = append(connectable, pairRow{kind: rowConnectable, service: svc})
+		default:
+			continue
 		}
+		advertisingIDs[svc.DeviceID()] = true
+		advertisingAddrs[svc.Addr] = true
 	}
 
 	rows := make([]pairRow, 0, len(pairable)+len(connectable)+len(devices))

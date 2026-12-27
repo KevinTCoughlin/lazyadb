@@ -65,6 +65,27 @@ func TestPairRowsGroupsInterleavedServices(t *testing.T) {
 	}
 }
 
+func TestPairRowsKeepsKnownDeviceOnUnshownService(t *testing.T) {
+	services := []adb.MDNSService{
+		{Name: "adb-BYID-aaa", Type: "_other._tcp", Addr: "10.0.0.8:12345"},
+		{Name: "adb-OTHER-bbb", Type: "_other._tcp", Addr: "10.0.0.9:5555"},
+	}
+	devices := []known.Device{
+		{DeviceID: "BYID", Addr: "10.0.0.8:40000", Label: "Pixel 8"},
+		{DeviceID: "BYADDR", Addr: "10.0.0.9:5555", Label: "Pixel 9"},
+	}
+
+	rows := pairRows(services, devices)
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows (%+v), want both known devices kept", len(rows), rows)
+	}
+	for i, wantID := range []string{"BYID", "BYADDR"} {
+		if rows[i].kind != rowKnown || rows[i].device.DeviceID != wantID {
+			t.Errorf("rows[%d] = %+v, want rowKnown %q", i, rows[i], wantID)
+		}
+	}
+}
+
 func TestRelativeTime(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
