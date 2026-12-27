@@ -53,8 +53,15 @@ func NeedsProps(groups []Group, devices []adb.Device) bool {
 // A serial matches the device with that adb serial; failing that, the
 // devices whose ro.serialno it is, which is how a wifi device is found
 // again after its port changes. Members are in device order, each device
-// once, under the first reason that took it in.
+// once, under the first reason that took it in. For duplicate serials,
+// prefer the first online row without changing the serial's position.
 func Resolve(groups []Group, devices []adb.Device, props map[string]map[string]string) []Resolution {
+	online := make(map[string]adb.Device)
+	for _, d := range devices {
+		if _, seen := online[d.Serial]; d.Online() && !seen {
+			online[d.Serial] = d
+		}
+	}
 	out := make([]Resolution, 0, len(groups))
 	for _, g := range groups {
 		res := Resolution{Group: g}
@@ -93,6 +100,9 @@ func Resolve(groups []Group, devices []adb.Device, props map[string]map[string]s
 		}
 		for _, d := range devices {
 			if w := why[d.Serial]; w != "" {
+				if live, ok := online[d.Serial]; ok {
+					d = live
+				}
 				res.Members = append(res.Members, Member{Device: d, Why: w})
 				// Duplicate device rows share a serial and should be reported once.
 				delete(why, d.Serial)

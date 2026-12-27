@@ -108,3 +108,16 @@ func TestNeedsPropsOnlyWhenItMust(t *testing.T) {
 		t.Errorf("an unattached serial may be a ro.serialno")
 	}
 }
+
+func TestResolvePrefersOnlineDuplicate(t *testing.T) {
+	groups := []Group{{Serials: []string{"A"}}}
+	online := adb.Device{Serial: "A", State: "device", Model: "Pixel"}
+	offline := adb.Device{Serial: "A", State: "offline"}
+	for _, devices := range [][]adb.Device{{offline, online}, {online, offline}} {
+		got := Resolve(groups, devices, nil)[0].Members
+		want := []Member{{Device: online, Why: "serial"}}
+		if !slices.Equal(got, want) {
+			t.Errorf("members = %+v, want %+v", got, want)
+		}
+	}
+}
