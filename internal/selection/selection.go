@@ -104,14 +104,18 @@ func (s Selection) Pick(ctx context.Context, client *adb.Client, groupsPath stri
 
 // Serials keeps the devices named by serial. A serial adb does not list is
 // kept as a device in the "not attached" state, so a report says so rather
-// than silently leaving it out. With no serials, every device is selected.
+// than silently leaving it out. For duplicate serials, prefer the first
+// online row (or the first row if none are online). With no serials, every
+// device is selected.
 func Serials(devices []adb.Device, serials []string) []adb.Device {
 	if len(serials) == 0 {
 		return devices
 	}
 	bySerial := make(map[string]adb.Device, len(devices))
 	for _, d := range devices {
-		bySerial[d.Serial] = d
+		if prev, seen := bySerial[d.Serial]; !seen || (!prev.Online() && d.Online()) {
+			bySerial[d.Serial] = d
+		}
 	}
 	var selected []adb.Device
 	seen := make(map[string]bool, len(serials))

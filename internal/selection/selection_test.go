@@ -32,6 +32,32 @@ func TestSerials(t *testing.T) {
 	}
 }
 
+func TestSerialsPrefersOnlineForDuplicates(t *testing.T) {
+	onlineFirst := []adb.Device{
+		{Serial: "a", State: "device", Model: "Pixel"},
+		{Serial: "a", State: "offline"},
+	}
+	if got := Serials(onlineFirst, []string{"a"}); len(got) != 1 || got[0] != onlineFirst[0] {
+		t.Errorf("online-first duplicates = %+v, want %+v", got, onlineFirst[:1])
+	}
+
+	offlineFirst := []adb.Device{
+		{Serial: "a", State: "offline"},
+		{Serial: "a", State: "device", Model: "Pixel"},
+	}
+	if got := Serials(offlineFirst, []string{"a"}); len(got) != 1 || got[0] != offlineFirst[1] {
+		t.Errorf("offline-first duplicates = %+v, want %+v", got, offlineFirst[1:])
+	}
+
+	twoOnline := []adb.Device{
+		{Serial: "a", State: "device", Model: "First"},
+		{Serial: "a", State: "device", Model: "Second"},
+	}
+	if got := Serials(twoOnline, []string{"a"}); len(got) != 1 || got[0] != twoOnline[0] {
+		t.Errorf("two online duplicates = %+v, want %+v", got, twoOnline[:1])
+	}
+}
+
 func TestPickWithoutGroupsFile(t *testing.T) {
 	sel := Selection{Groups: []string{"lab"}}
 	if sel.Empty() || (Selection{}).Empty() == false {
