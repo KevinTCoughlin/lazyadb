@@ -45,10 +45,22 @@ func (f *Fleet) Props(ctx context.Context, devices []adb.Device, timeout time.Du
 }
 
 // sortedBySerial returns a copy of devices in serial order, with each serial
-// kept once, the order every fan-out reports in.
+// kept once, the order every fan-out reports in. For duplicate serials, it
+// prefers the first online row (or the first row if none are online).
 func sortedBySerial(devices []adb.Device) []adb.Device {
 	sorted := slices.Clone(devices)
-	slices.SortStableFunc(sorted, func(a, b adb.Device) int { return strings.Compare(a.Serial, b.Serial) })
+	slices.SortStableFunc(sorted, func(a, b adb.Device) int {
+		if cmp := strings.Compare(a.Serial, b.Serial); cmp != 0 {
+			return cmp
+		}
+		if a.Online() != b.Online() {
+			if a.Online() {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
 	return slices.CompactFunc(sorted, func(a, b adb.Device) bool { return a.Serial == b.Serial })
 }
 

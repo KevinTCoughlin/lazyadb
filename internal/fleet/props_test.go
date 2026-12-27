@@ -184,3 +184,56 @@ esac
 		t.Fatalf("got %d adb calls, want 6 (one per serial per fan-out):\n%s", len(lines), raw)
 	}
 }
+
+func TestFanOutPrefersOnlineDeviceForDuplicateSerials(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+echo "$2 $3" >> '` + calls + `'
+case "$3" in
+  logcat) printf '12-14 10:00:00.000 I/Tag: ok\n' ;;
+  *)
+    case "$4" in
+      getprop) printf '[ro.build.version.sdk]: [36]\n' ;;
+      *) sh -c "$4" ;;
+    esac
+    ;;
+esac
+`
+	adbPath := filepath.Join(dir, "adb")
+	if err := os.WriteFile(adbPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := New(adb.New(adbPath), 1)
+	devices := []adb.Device{
+		{Serial: "a", State: "offline"},
+		{Serial: "a", State: "device", Model: "Pixel"},
+	}
+
+	props := f.Props(context.Background(), devices, 0, 0)
+	if len(props) != 1 || !props[0].Device.Online() || props[0].Device.Model != "Pixel" || props[0].Err != nil || props[0].Props["ro.build.version.sdk"] != "36" {
+		t.Fatalf("Props = %+v, want single online Pixel result with sdk=36", props)
+	}
+
+	shell := f.Shell(context.Background(), devices, "echo ok", adb.ShellOptions{}, 0, 0)
+	if len(shell) != 1 || !shell[0].Device.Online() || shell[0].Device.Model != "Pixel" || !shell[0].Ran || shell[0].Err != nil || shell[0].Result.ExitCode != 0 {
+		t.Fatalf("Shell = %+v, want single online Pixel result exiting 0", shell)
+	}
+
+	dump := f.Dump(context.Background(), devices, 10, 0, 0)
+	if len(dump) != 1 || !dump[0].Device.Online() || dump[0].Device.Model != "Pixel" || dump[0].Err != nil || len(dump[0].Lines) != 1 {
+		t.Fatalf("Dump = %+v, want single online Pixel result with 1 line", dump)
+	}
+
+	raw, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("got %d adb calls, want 3 (one per fan-out):\n%s", len(lines), raw)
+	}
+}
