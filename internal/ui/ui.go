@@ -1466,8 +1466,12 @@ func (m Model) statusBar() string {
 		const prefix = "/"
 		return statusStyle.Render(prefix + m.promptInputView(prefix) + "  pkg:NAME or pid:N for a process  enter: apply  esc: clear")
 	case modeInstallPrompt:
-		scope := fmt.Sprintf("%d device(s)", len(m.scopeTargets()))
-		prefix := "install apk → " + scope + ": "
+		targets := len(m.scopeTargets())
+		prefix := fmt.Sprintf("install apk → %d device(s): ", targets)
+		// Keep the target count, but leave room for the path and cursor.
+		if m.width-statusStyle.GetHorizontalPadding()-lipgloss.Width(prefix) < 8 {
+			prefix = fmt.Sprintf("install (%d): ", targets)
+		}
 		return statusStyle.Render(prefix + m.promptInputView(prefix) + "  enter: run  esc: cancel")
 	case modeShotPrompt:
 		return m.shotPrompt()
