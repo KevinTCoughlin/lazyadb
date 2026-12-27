@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 
@@ -142,7 +142,8 @@ func (f *Fleet) Install(ctx context.Context, apk string, serials []string, opts 
 	}
 
 	targets := append([]string(nil), serials...)
-	sort.Strings(targets)
+	slices.Sort(targets)
+	targets = slices.Compact(targets)
 
 	runCtx, cancel := context.WithCancel(ctx)
 	run := &InstallRun{

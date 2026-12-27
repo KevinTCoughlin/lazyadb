@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
@@ -160,6 +161,46 @@ func TestInstallConcurrencyLimit(t *testing.T) {
 
 	if done, failed, total := run.Tally(); done != 4 || total != 4 || failed != 0 {
 		t.Fatalf("Tally() = %d/%d done, %d failed; want 4/4, 0", done, total, failed)
+	}
+}
+
+func TestInstallDeduplicatesSerials(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	dir := t.TempDir()
+	callsFile := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+echo "$2" >> '` + callsFile + `'
+echo "Success"
+`
+	adbPath := filepath.Join(dir, "adb")
+	if err := os.WriteFile(adbPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	f := New(adb.New(adbPath), 16)
+	run, err := f.Install(context.Background(), tempAPK(t), []string{"b", "a", "a"}, adb.InstallOptions{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drain(run)
+
+	done, failed, total := run.Tally()
+	if done != 2 || failed != 0 || total != 2 {
+		t.Fatalf("Tally() = %d/%d done, %d failed; want 2/2, 0", done, total, failed)
+	}
+	statuses := run.Statuses()
+	if len(statuses) != 2 || statuses[0].Serial != "a" || statuses[1].Serial != "b" {
+		t.Fatalf("Statuses() = %+v, want [a b]", statuses)
+	}
+	raw, err := os.ReadFile(callsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Fields(string(raw))
+	if len(calls) != 2 {
+		t.Fatalf("adb install invoked %d times (%v), want 2", len(calls), calls)
 	}
 }
 
