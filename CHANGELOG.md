@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.8](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.7...v0.4.8) (2026-12-27)
+
+
+### Fixed
+
+* **fleet:** deduplicate device serials in Props, Shell, and Dump ([#123](https://github.com/KevinTCoughlin/lazyadb/issues/123)) ([5fa97d1](https://github.com/KevinTCoughlin/lazyadb/commit/5fa97d17451d6ad18db0d93d4e4340c9bef064c0))
+* **fleet:** deduplicate target serials in Install ([#121](https://github.com/KevinTCoughlin/lazyadb/issues/121)) ([d03c0d3](https://github.com/KevinTCoughlin/lazyadb/commit/d03c0d31573c07fa642c2d461c4f9097c931203b))
+* **fleet:** prefer online devices for duplicate serials in fan-outs ([#130](https://github.com/KevinTCoughlin/lazyadb/issues/130)) ([9b91681](https://github.com/KevinTCoughlin/lazyadb/commit/9b91681fe87935e6de98c91b10cffb0b70d24370))
+* **groups:** list each device serial once ([#125](https://github.com/KevinTCoughlin/lazyadb/issues/125)) ([24d1b81](https://github.com/KevinTCoughlin/lazyadb/commit/24d1b812f0ae6447f6e6410d15215aa886a00a39))
+* **groups:** preserve online state for duplicate device serials ([#126](https://github.com/KevinTCoughlin/lazyadb/issues/126)) ([f06b7cb](https://github.com/KevinTCoughlin/lazyadb/commit/f06b7cb7d0f543b558e1a875562987867472a8d3))
+* **selection:** prefer online devices for duplicate serials ([#129](https://github.com/KevinTCoughlin/lazyadb/issues/129)) ([7883ad0](https://github.com/KevinTCoughlin/lazyadb/commit/7883ad066229cfe817f8f543a2c0e144475d5ee7))
+* **ui:** keep known devices when an unrecognized mDNS service shares ID or address ([#120](https://github.com/KevinTCoughlin/lazyadb/issues/120)) ([5e3c5f9](https://github.com/KevinTCoughlin/lazyadb/commit/5e3c5f93fd0bea9c7ba2e6bb46327bd578d86d45))
+
 ## [0.4.7](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.6...v0.4.7) (2026-12-27)
 
 
