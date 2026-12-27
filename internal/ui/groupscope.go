@@ -213,7 +213,9 @@ func (m Model) readGroupProps() tea.Cmd {
 func (m Model) applyGroupProps(msg groupPropsMsg) Model {
 	online := make(map[string]bool, len(m.devices))
 	for _, d := range m.devices {
-		online[d.Serial] = d.Online()
+		if d.Online() {
+			online[d.Serial] = true
+		}
 	}
 	for _, r := range msg.results {
 		serial := r.Device.Serial
