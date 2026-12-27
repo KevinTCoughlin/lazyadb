@@ -307,3 +307,64 @@ func TestStatusBarSanitizesInstallAPKAndShotDir(t *testing.T) {
 		t.Errorf("install statusBar APK name broke layout (width %d, max %d): %q", ansi.StringWidth(stripped), width, stripped)
 	}
 }
+
+func TestOneLineAndUIPathsSanitizeControls(t *testing.T) {
+	t.Parallel()
+	const width = 80
+	const osc = "\x1b]52;c;YQ==\x07"
+	const c1 = "\x9b31m"
+	payload := "bad" + osc + "\t" + c1 + "\rnext\x7f"
+
+	checkSafe := func(t *testing.T, name, got string) {
+		t.Helper()
+		if strings.Contains(got, "\x1b]52;") || strings.ContainsRune(got, 0x07) || strings.ContainsRune(got, 0x9b) || strings.ContainsRune(got, '\r') || strings.ContainsRune(got, 0x7f) {
+			t.Errorf("%s leaked raw control characters: %q", name, got)
+		}
+		if strings.ContainsAny(ansi.Strip(got), "\n\t") {
+			t.Errorf("%s leaked newline or tab: %q", name, got)
+		}
+	}
+
+	// oneLine itself must neutralize OSC 52, C1 CSI, DEL, tabs, and turn CR
+	// (including CRLF) into the single-line separator without dropping text.
+	got := oneLine("a\r\nb\rc\t" + osc + c1 + "\x7f")
+	checkSafe(t, "oneLine", got)
+	if !strings.Contains(got, "a · b · c") {
+		t.Errorf("oneLine did not split CR/CRLF cleanly: %q", got)
+	}
+
+	// errorBar (e.g., ScreenshotDir or os.Stat error echoing an unsanitized path).
+	m := sized(modelWithLines(t, 0), width, 20)
+	checkSafe(t, "errorBar", m.errorBar(errors.New("/tmp/"+payload+" is not a directory")))
+
+	// shotBar error detail.
+	m = sized(modelWithLines(t, 0), width, 20)
+	m = update(m, devices("a"))
+	m.shotAbs = "/tmp/shots"
+	m.shots = map[string]shotStatus{
+		"a": {finished: time.Now(), err: errors.New("mkdir /tmp/" + payload + ": permission denied")},
+	}
+	checkSafe(t, "shotBar error detail", m.shotBar())
+
+	// groupsErr status bar.
+	m = sized(modelWithLines(t, 0), width, 20)
+	m.groupsErr = errors.New("groups-" + payload + ".toml:1: bad TOML")
+	checkSafe(t, "groupsErr statusBar", m.statusBar())
+
+	// logPanel filter header.
+	m = sized(modelWithLines(t, 0), width, 20)
+	m.filter = payload
+	header := strings.Split(m.logPanel(width, 10), "\n")[0]
+	checkSafe(t, "logPanel filter header", header)
+
+	// pairStatusBar (modePairCode) and pairResultView.
+	m = sized(modelWithLines(t, 0), width, 20)
+	m.pairPanel = true
+	m.mode = modePairCode
+	m.pairAddr = payload
+	checkSafe(t, "pairStatusBar pairAddr", m.pairStatusBar())
+
+	m.mode = modeNormal
+	m.pairResult = &fleet.PairResult{Connected: true, ConnectAddr: payload, PairAddr: payload + ":2"}
+	checkSafe(t, "pairResultView", m.pairResultView())
+}
