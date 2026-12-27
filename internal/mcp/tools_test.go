@@ -593,6 +593,32 @@ func TestRejectEmptySelectors(t *testing.T) {
 	}
 }
 
+// Passing a non-empty names or prefixes list whose items are all blank/commas
+// must fail rather than silently returning every property on every device.
+func TestRejectEmptyPropertyFilters(t *testing.T) {
+	s, calls := fleetSession(t, true)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"get_props", map[string]any{"names": []string{""}}, "names"},
+		{"get_props", map[string]any{"names": []string{" , "}}, "names"},
+		{"get_props", map[string]any{"prefixes": []string{",,"}}, "prefixes"},
+		{"get_props", map[string]any{"prefixes": []string{"   "}}, "prefixes"},
+		{"diff_props", map[string]any{"prefixes": []string{""}}, "prefixes"},
+		{"diff_props", map[string]any{"prefixes": []string{" , "}}, "prefixes"},
+	} {
+		if msg := callError(t, s, tc.tool, tc.args); !strings.Contains(msg, tc.want) {
+			t.Errorf("%s(%v): got error %q, want mention of %q", tc.tool, tc.args, msg, tc.want)
+		}
+	}
+	if _, err := os.Stat(calls); err == nil {
+		log, _ := os.ReadFile(calls)
+		t.Errorf("empty property filter calls ran adb:\n%s", log)
+	}
+}
+
 func TestNoDevicesAttached(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake adb script is POSIX-only")
