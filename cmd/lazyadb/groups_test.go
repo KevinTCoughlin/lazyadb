@@ -346,6 +346,37 @@ func TestRunGroupsSaveDoubleDashTerminator(t *testing.T) {
 	}
 }
 
+func TestRunGroupsSaveDuplicateWifiPreservesOnlineEntry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake adb script is POSIX-only")
+	}
+	dir := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+  start-server) exit 0 ;;
+  "devices -l") printf 'List of devices attached\n10.0.0.9:41234 device model:Pixel_8\n10.0.0.9:41234 offline\n'; exit 0 ;;
+  "-s 10.0.0.9:41234 shell getprop") printf '[ro.serialno]: [3A2B1C]\n'; exit 0 ;;
+esac
+exit 1
+`
+	bin := filepath.Join(dir, "adb")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "groups.toml")
+	var out, errOut bytes.Buffer
+	if err := runGroups(context.Background(), adb.New(bin), path, []string{"save", "wifi", "10.0.0.9:41234"}, &out, &errOut); err != nil {
+		t.Fatalf("%v\n%s", err, errOut.String())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `serials = ["3A2B1C"]`) {
+		t.Fatalf("expected ro.serialno 3A2B1C for online duplicate wifi serial, got:\n%s", data)
+	}
+}
+
 func TestWriteGroupsSanitizesMemberReason(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer

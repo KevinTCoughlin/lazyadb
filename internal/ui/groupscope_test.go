@@ -354,6 +354,41 @@ func TestGroupPropsReconnectDropsStaleRead(t *testing.T) {
 	}
 }
 
+// If adb lists a serial both online and offline, applyGroupProps must agree
+// with forgetProps that the serial is online instead of dropping the result
+// and re-reading properties forever.
+func TestApplyGroupPropsKeepsOnlineDuplicateSerial(t *testing.T) {
+	t.Parallel()
+	fake := propsADB(t)
+	fake.set("props-R3CN", "[ro.product.manufacturer]: [samsung]\n")
+
+	var model tea.Model = New(t.Context(), fleet.New(adb.New(filepath.Join(fake.dir, "adb")), 1), time.Second, adb.InstallOptions{}, 0, nil)
+	model, _ = model.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := loadGroupsFile(t, model.(Model), "[groups.sam]\nmatch = [\"manufacturer=samsung\"]\n")
+	m = update(m, devicesMsg{devices: []adb.Device{
+		{Serial: "R3CN", State: "device"},
+		{Serial: "R3CN", State: "offline"},
+	}})
+
+	m = press(m, "a")
+	next, cmd := m.Update(keyMsg("a"))
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("expected property read command for online duplicate serial")
+	}
+	next, retry := m.Update(cmd())
+	m = next.(Model)
+	if retry != nil {
+		t.Fatalf("applyGroupProps dropped result for online duplicate serial and re-queued read")
+	}
+	if got := m.props["R3CN"]["ro.product.manufacturer"]; got != "samsung" {
+		t.Fatalf("stored manufacturer = %q, want samsung", got)
+	}
+	if h := header(m); !strings.Contains(h, "group sam · 1 device") || strings.Contains(h, "matching…") {
+		t.Fatalf("after read: header %q", h)
+	}
+}
+
 // A wifi device saved by its ro.serialno is found at whatever address it
 // has now.
 func TestGroupFindsAWifiDeviceBySerialNo(t *testing.T) {

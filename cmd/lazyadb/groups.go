@@ -276,7 +276,9 @@ func stableSerials(ctx context.Context, client *adb.Client, serials []string, st
 	if client.Ping(ctx) == nil {
 		if devices, err := client.Devices(ctx); err == nil {
 			for _, d := range devices {
-				online[d.Serial] = d.Online()
+				if d.Online() {
+					online[d.Serial] = true
+				}
 			}
 		}
 	}
