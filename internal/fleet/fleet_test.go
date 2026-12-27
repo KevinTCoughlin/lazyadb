@@ -68,6 +68,22 @@ func TestParseLine(t *testing.T) {
 			text:  "hello",
 		},
 		{
+			name:  "no pid group with an unmatched parenthesis in the tag",
+			raw:   "I/Worker(test: hello",
+			level: 'I',
+			tag:   "Worker(test",
+			pid:   0,
+			text:  "hello",
+		},
+		{
+			name:  "no pid group with a parenthesis before the end of the tag",
+			raw:   "I/Worker(test)-debug: hello",
+			level: 'I',
+			tag:   "Worker(test)-debug",
+			pid:   0,
+			text:  "hello",
+		},
+		{
 			name:  "non-numeric pid is ignored",
 			raw:   "I/Tag( abc): hello",
 			level: 'I',

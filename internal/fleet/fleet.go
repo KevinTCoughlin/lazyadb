@@ -329,10 +329,12 @@ func splitPID(head string) (tag string, pid int, found bool) {
 	if open == -1 {
 		return head, 0, false
 	}
-	if digits, ok := strings.CutSuffix(head[open+1:], ")"); ok {
-		if n, err := strconv.ParseUint(strings.TrimSpace(digits), 10, strconv.IntSize-1); err == nil {
-			return head[:open], int(n), true
-		}
+	digits, ok := strings.CutSuffix(head[open+1:], ")")
+	if !ok {
+		return head, 0, false
+	}
+	if n, err := strconv.ParseUint(strings.TrimSpace(digits), 10, strconv.IntSize-1); err == nil {
+		return head[:open], int(n), true
 	}
 	return head[:open], 0, false
 }
