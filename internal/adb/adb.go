@@ -245,13 +245,15 @@ func (c *Client) Logcat(ctx context.Context, serial string, extra ...string) (*S
 // the device's own timestamp ahead of logcat's "brief" form. Unlike a
 // Logcat stream, a device adb cannot reach is an error with adb's reason.
 func (c *Client) LogcatDump(ctx context.Context, serial string, lines int) ([]string, error) {
-	out, err := c.output(ctx, "-s", serial, "logcat", "-d", "-t", strconv.Itoa(max(lines, 1)), "-v", "time")
+	// Raw, because output turns a carriage return into a line break, which
+	// would split a message holding one into two entries.
+	out, err := c.rawOutput(ctx, "-s", serial, "logcat", "-d", "-t", strconv.Itoa(max(lines, 1)), "-v", "time")
 	if err != nil {
 		return nil, fmt.Errorf("adb -s %s logcat -d: %w", serial, err)
 	}
 	var kept []string
 	for _, line := range strings.Split(out, "\n") {
-		if line = strings.TrimRight(line, "\r"); line != "" {
+		if line = cleanLine(capLine([]byte(line))); line != "" {
 			kept = append(kept, line)
 		}
 	}
