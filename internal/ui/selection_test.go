@@ -2,9 +2,12 @@ package ui
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/kevintcoughlin/lazyadb/internal/adb"
+	"github.com/kevintcoughlin/lazyadb/internal/fleet"
+	"github.com/kevintcoughlin/lazyadb/internal/known"
 )
 
 func devices(serials ...string) devicesMsg {
@@ -83,5 +86,61 @@ func TestRefreshErrorKeepsDevicesAndSelection(t *testing.T) {
 	}
 	if m.err != nil {
 		t.Errorf("a good refresh left the error on screen: %v", m.err)
+	}
+}
+
+// When adb reports an offline duplicate row ahead of the online row for the
+// same serial, selection tracking, log labelling/coloring, and rememberPaired
+// must all resolve to the online row rather than the stale offline entry.
+func TestDuplicateSerialLookupsPreferOnlineRow(t *testing.T) {
+	store, err := known.Load(filepath.Join(t.TempDir(), "known.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := modelWithLines(t, 0)
+	m.store = store
+	m = update(m, devicesMsg{devices: []adb.Device{
+		{Serial: "10.0.0.5:5555", State: "device", Model: "Pixel_10"},
+	}})
+	m = press(m, "a") // scope to the selected device
+
+	// A refresh reports an offline duplicate before the live row.
+	m = update(m, devicesMsg{devices: []adb.Device{
+		{Serial: "10.0.0.5:5555", State: "offline", Model: ""},
+		{Serial: "10.0.0.5:5555", State: "device", Model: "Pixel_10"},
+	}})
+	if m.selected != 1 {
+		t.Errorf("selected = %d, want 1 (online row)", m.selected)
+	}
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "10.0.0.5:5555" {
+		t.Errorf("scopeTargets() = %v, want [10.0.0.5:5555]", got)
+	}
+	if got := m.labelFor("10.0.0.5:5555"); got != "Pixel 10" {
+		t.Errorf("labelFor() = %q, want %q", got, "Pixel 10")
+	}
+	if got := m.indexOf("10.0.0.5:5555"); got != 1 {
+		t.Errorf("indexOf() = %d, want 1", got)
+	}
+
+	m.rememberPaired(fleet.PairResult{
+		DeviceID:    "DEVID1",
+		ConnectAddr: "10.0.0.5:5555",
+		Connected:   true,
+	})
+	knownList := store.List()
+	if len(knownList) != 1 || knownList[0].Label != "Pixel 10" {
+		t.Errorf("stored known device = %+v, want label %q", knownList, "Pixel 10")
+	}
+
+	// When no row is online, fall back to the first matching row.
+	m.devices = []adb.Device{
+		{Serial: "10.0.0.5:5555", State: "offline", Model: "Old_Model"},
+		{Serial: "10.0.0.5:5555", State: "unauthorized", Model: "Other_Model"},
+	}
+	if got := m.labelFor("10.0.0.5:5555"); got != "Old Model" {
+		t.Errorf("labelFor() with no online row = %q, want %q", got, "Old Model")
+	}
+	if got := m.indexOf("10.0.0.5:5555"); got != 0 {
+		t.Errorf("indexOf() with no online row = %d, want 0", got)
 	}
 }
