@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +109,12 @@ func (c *Client) Devices(ctx context.Context) ([]Device, error) {
 	return parseDevices(out), nil
 }
 
+// renamedSerial is what follows the space in the serial of a phone attached
+// by its mDNS name after the name was changed to avoid a clash:
+// "adb-SERIAL-xyz (2)._adb-tls-connect._tcp". It is the only serial with a
+// space in it.
+var renamedSerial = regexp.MustCompile(`^\(\d+\)\._adb`)
+
 func parseDevices(out string) []Device {
 	var devices []Device
 	for _, line := range strings.Split(out, "\n") {
@@ -118,6 +125,9 @@ func parseDevices(out string) []Device {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			continue
+		}
+		if serial := fields[0] + " " + fields[1]; len(fields) > 2 && renamedSerial.MatchString(fields[1]) && strings.HasPrefix(line, serial) {
+			fields = append([]string{serial}, fields[2:]...)
 		}
 		d := Device{Serial: fields[0], State: fields[1]}
 		rest := fields[2:]

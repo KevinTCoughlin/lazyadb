@@ -3,6 +3,7 @@ package adb
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -81,6 +82,11 @@ func parseMDNSCheck(out string) (string, error) {
 	return lastLine(out), nil
 }
 
+// renamedInstance is what mDNS adds, after a space, to an instance name that
+// is already taken on the network: "adb-SERIAL-xyz (2)". A phone that
+// rejoins before its old record has expired clashes with itself.
+var renamedInstance = regexp.MustCompile(`^\(\d+\)$`)
+
 func parseMDNSServices(out string) []MDNSService {
 	var services []MDNSService
 	for _, line := range strings.Split(out, "\n") {
@@ -91,6 +97,9 @@ func parseMDNSServices(out string) []MDNSService {
 		fields := strings.Fields(line)
 		if len(fields) < 3 {
 			continue
+		}
+		if name := fields[0] + " " + fields[1]; len(fields) > 3 && renamedInstance.MatchString(fields[1]) && strings.HasPrefix(line, name) {
+			fields = append([]string{name}, fields[2:]...)
 		}
 		// Some adb releases print the type as a full DNS name, with the dot
 		// that ends one: "_adb-tls-connect._tcp.".
