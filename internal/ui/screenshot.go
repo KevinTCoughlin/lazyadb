@@ -289,6 +289,16 @@ func (m Model) shotPrompt() string {
 		scope += fmt.Sprintf(", %d busy", busy)
 	}
 	prefix := "screenshot " + scope + " → dir: "
+	room := m.width - statusStyle.GetHorizontalPadding()
+	// Keep the target count, but leave room for the directory path and cursor.
+	if room-lipgloss.Width(prefix) < 8 {
+		if busy > 0 {
+			prefix = fmt.Sprintf("shot (%d, %d busy): ", len(free), busy)
+		}
+		if busy == 0 || room-lipgloss.Width(prefix) < 8 {
+			prefix = fmt.Sprintf("shot (%d): ", len(free))
+		}
+	}
 	return statusStyle.Render(prefix + m.promptInputView(prefix) + "  enter: capture  esc: cancel")
 }
 
