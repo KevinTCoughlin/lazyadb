@@ -177,8 +177,9 @@ func hasInlineGroups(lines []string) bool {
 }
 
 // NoteRE matches the comment SaveGroup writes above serials for a wifi
-// device saved by its ro.serialno (see Note).
-var NoteRE = regexp.MustCompile(`^# \S+ was attached as \S+$`)
+// device saved by its ro.serialno (see Note). The space is one in an mDNS
+// name changed to avoid a clash, "adb-SERIAL-xyz (2)._adb-tls-connect._tcp".
+var NoteRE = regexp.MustCompile(`^# \S+ was attached as \S+(?: \(\d+\)\._adb\S+)?$`)
 
 // Note is the comment recording that serialno was attached as addr.
 func Note(serialno, addr string) string { return serialno + " was attached as " + addr }

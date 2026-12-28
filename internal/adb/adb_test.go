@@ -74,3 +74,25 @@ func TestParseDevicesNoPermissions(t *testing.T) {
 		t.Errorf("next device = %+v", devices[1])
 	}
 }
+
+// When a phone's mDNS name is already taken on the network (often by its own
+// stale record) the responder renames it "NAME (2)", and adb uses that name,
+// space included, as the serial.
+func TestParseDevicesRenamedMDNSSerial(t *testing.T) {
+	devices := parseDevices("List of devices attached\n" +
+		"adb-39121FDJG004TC-vWgJpq (2)._adb-tls-connect._tcp device product:husky model:Pixel_8_Pro device:husky transport_id:4\n" +
+		"adb-R5CT30ABCDE-ZxQ1mn (13)._adb-tls-connect._tcp offline transport_id:5\n")
+	if len(devices) != 2 {
+		t.Fatalf("got %d devices, want 2: %+v", len(devices), devices)
+	}
+	d := devices[0]
+	if want := "adb-39121FDJG004TC-vWgJpq (2)._adb-tls-connect._tcp"; d.Serial != want {
+		t.Errorf("Serial = %q, want %q", d.Serial, want)
+	}
+	if !d.Online() || d.Model != "Pixel_8_Pro" || d.TransportID != "4" {
+		t.Errorf("device = %+v, want it online with its model and transport", d)
+	}
+	if d := devices[1]; d.Serial != "adb-R5CT30ABCDE-ZxQ1mn (13)._adb-tls-connect._tcp" || d.State != "offline" {
+		t.Errorf("device = %+v, want it offline under its full serial", d)
+	}
+}

@@ -30,6 +30,7 @@ func FuzzParseDevices(f *testing.F) {
 		"List of devices attached\nR58M123ABC no permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html]\n",
 		"List of devices attached\nabc unauthorized usb:1-1 transport_id:2\nxyz offline\n",
 		"serial device model: model::x transport_id:\r\n",
+		"adb-X-y (2)._adb-tls-connect._tcp device model:Pixel_8 transport_id:4\n",
 	} {
 		f.Add(seed)
 	}
@@ -40,8 +41,13 @@ func FuzzParseDevices(f *testing.F) {
 		}
 		for _, d := range devices {
 			// The serial is passed back to adb as `-s <serial>`: an empty one
-			// or one with whitespace would address the wrong device.
-			if d.Serial == "" || strings.ContainsFunc(d.Serial, unicode.IsSpace) {
+			// or one with whitespace would address the wrong device. The one
+			// space a real serial has is in a renamed mDNS name.
+			serial := d.Serial
+			if name, rest, ok := strings.Cut(serial, " "); ok && renamedSerial.MatchString(rest) {
+				serial = name + rest
+			}
+			if serial == "" || strings.ContainsFunc(serial, unicode.IsSpace) {
 				t.Fatalf("serial %q", d.Serial)
 			}
 			if d.State == "" {
@@ -68,6 +74,7 @@ func FuzzParseMDNSServices(f *testing.F) {
 		"a b [fe80::1]:5555\n",
 		"adb-X-y\t_adb-tls-connect._tcp.\t10.0.0.2:41234\n",
 		"0 . :",
+		"adb-X-y (2)\t_adb-tls-connect._tcp\t10.0.0.2:41234\n",
 	} {
 		f.Add(seed)
 	}
@@ -77,7 +84,11 @@ func FuzzParseMDNSServices(f *testing.F) {
 			if !strings.Contains(s.Addr, ":") {
 				t.Fatalf("address %q has no port", s.Addr)
 			}
-			for _, v := range []string{s.Name, s.Type, s.Addr} {
+			name := s.Name
+			if base, rest, ok := strings.Cut(name, " "); ok && renamedInstance.MatchString(rest) {
+				name = base
+			}
+			for _, v := range []string{name, s.Type, s.Addr} {
 				if v == "" || strings.ContainsFunc(v, unicode.IsSpace) {
 					t.Fatalf("field %q", v)
 				}

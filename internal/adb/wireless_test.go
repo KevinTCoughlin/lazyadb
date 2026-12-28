@@ -104,3 +104,21 @@ func TestParseMDNSCheck(t *testing.T) {
 		}
 	}
 }
+
+// A name the mDNS responder had to change to avoid a clash ends in " (2)".
+// Read as two columns, the service had no address and was dropped, so the
+// phone could be neither paired, connected, nor reconnected.
+func TestParseMDNSServicesRenamedInstance(t *testing.T) {
+	services := parseMDNSServices("List of discovered mdns services\n" +
+		"adb-39121FDJG004TC-vWgJpq (2)\t_adb-tls-connect._tcp\t192.168.1.40:42137\n")
+	if len(services) != 1 {
+		t.Fatalf("got %d services, want 1: %+v", len(services), services)
+	}
+	s := services[0]
+	if s.Name != "adb-39121FDJG004TC-vWgJpq (2)" || !s.Connectable() || s.Addr != "192.168.1.40:42137" {
+		t.Errorf("service = %+v", s)
+	}
+	if got, want := s.DeviceID(), "39121FDJG004TC"; got != want {
+		t.Errorf("DeviceID() = %q, want %q", got, want)
+	}
+}
