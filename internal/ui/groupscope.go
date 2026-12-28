@@ -151,10 +151,13 @@ func (m Model) groupScope() (s groupScope, ok bool) {
 		s.current[mem.Device.Serial] = true
 	}
 	if groups.NeedsProps(gs, m.devices) {
+		// Property reads are tracked per serial, not per device row.
+		seen := make(map[string]bool)
 		for _, d := range m.devices {
-			if _, read := m.props[d.Serial]; !d.Online() || read {
+			if _, read := m.props[d.Serial]; !d.Online() || read || seen[d.Serial] {
 				continue
 			}
+			seen[d.Serial] = true
 			if m.propsErr[d.Serial] != nil {
 				s.unread++
 			} else {

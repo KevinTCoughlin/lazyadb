@@ -220,6 +220,31 @@ func (f fakeADB) getprops(serial string) int {
 	return n
 }
 
+func TestGroupPropertyCountsUseDistinctOnlineSerials(t *testing.T) {
+	t.Parallel()
+	m := groupsModel(t, "[groups.sam]\nmatch = [\"manufacturer=samsung\"]\n")
+	m = update(m, devicesMsg{devices: []adb.Device{
+		{Serial: "pending", State: "offline"},
+		{Serial: "pending", State: "device"},
+		{Serial: "pending", State: "device"},
+		{Serial: "failed", State: "device"},
+		{Serial: "failed", State: "device"},
+		{Serial: "offline", State: "offline"},
+	}})
+	m.group, m.allDevices = "sam", false
+	m.propsErr["failed"] = errors.New("getprop failed")
+
+	scope, ok := m.groupScope()
+	if !ok || scope.pending != 1 || scope.unread != 1 {
+		t.Fatalf("group scope found=%v, pending=%d, unread=%d, want one pending and one unread", ok, scope.pending, scope.unread)
+	}
+
+	m.props["pending"] = map[string]string{"ro.product.manufacturer": "samsung"}
+	if h := header(m); !strings.Contains(h, "group sam · 1 device · 1 not read") {
+		t.Errorf("after reading: header %q", h)
+	}
+}
+
 // A group with property rules reads each online device's properties once,
 // says it is matching until they arrive, and holds off an install until
 // then. A device whose read fails is counted and tried again on r.
