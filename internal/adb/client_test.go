@@ -239,6 +239,21 @@ func TestLogcatDump(t *testing.T) {
 	}
 }
 
+// A carriage return inside a message is part of that log line. Turned into a
+// line break, it made one entry two, the second without its time, level, tag
+// or PID, so a level or process filter hid the rest of the message.
+func TestLogcatDumpKeepsLineWithCarriageReturnWhole(t *testing.T) {
+	bin, _ := scriptADB(t, `printf '12-15 10:00:00.000 E/a( 1): 10%%\r20%% failed\r\n12-15 10:00:01.000 W/b( 2): \033[2Jtwo\n'`)
+	got, err := New(bin).LogcatDump(context.Background(), "s", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"12-15 10:00:00.000 E/a( 1): 10%20% failed", "12-15 10:00:01.000 W/b( 2): ␛[2Jtwo"}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
 func TestMDNSServicesAndCheck(t *testing.T) {
 	ctx := context.Background()
 	bin, _ := scriptADB(t, `case "$2" in
