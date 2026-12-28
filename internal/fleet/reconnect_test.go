@@ -182,3 +182,43 @@ func TestConnectStoredUsesSavedAddress(t *testing.T) {
 		t.Fatalf("Connected = false, err = %v", r.Err)
 	}
 }
+
+// adb attaches phones it has paired with by itself, under their mDNS name.
+// `adb connect host:port` on top of that makes a second transport to the
+// same phone, which then showed up twice, logging every line twice.
+func TestReconnectSkipsDeviceAttachedUnderItsMDNSName(t *testing.T) {
+	script := `
+case "$1" in
+  devices)
+    echo "List of devices attached"
+    echo "adb-DEV1-aaa._adb-tls-connect._tcp device model:Pixel_5"
+    echo "adb-DEV2-bbb._adb-tls-connect._tcp offline"
+    ;;
+  mdns)
+    echo "List of discovered mdns services"
+    echo "adb-DEV1-aaa	_adb-tls-connect._tcp	10.0.0.5:51999"
+    ;;
+  connect)
+    case "$2" in
+      10.0.0.5:*) echo "failed to connect to $2: a second transport" ;;
+      *) echo "connected to $2" ;;
+    esac ;;
+esac
+`
+	f := New(adb.New(fakePairADB(t, script)), 8)
+	results := f.Reconnect(context.Background(), []known.Device{
+		{DeviceID: "DEV1", Addr: "10.0.0.5:42137"},
+		{DeviceID: "DEV2", Addr: "10.0.0.6:42137"},
+	})
+	if r := results[0]; !r.Connected || r.Addr != "10.0.0.5:51999" {
+		t.Errorf("attached device = %+v, want it left as it is, at its current address", r)
+	}
+	// One adb lists as offline still needs the connect.
+	if r := results[1]; !r.Connected {
+		t.Errorf("offline device was not reconnected: %v", r.Err)
+	}
+	// The pairing panel's connect to a saved address is the same path.
+	if r := f.ConnectStored(context.Background(), known.Device{DeviceID: "DEV1", Addr: "10.0.0.5:42137"}); !r.Connected {
+		t.Errorf("ConnectStored connected again: %v", r.Err)
+	}
+}

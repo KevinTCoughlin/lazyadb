@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +37,7 @@ func (f *Fleet) Reconnect(ctx context.Context, devices []known.Device) []Reconne
 		return nil
 	}
 
-	attached := f.attachedAddrs(ctx)
+	attached := f.attachedDevices(ctx)
 
 	// One mDNS sweep shared by every device, rather than one per device.
 	var services []adb.MDNSService
@@ -62,10 +63,10 @@ func (f *Fleet) Reconnect(ctx context.Context, devices []known.Device) []Reconne
 // caller already knows the device is not advertising — the pairing panel's
 // "Known, not advertising" rows — so a sweep would only cost time.
 func (f *Fleet) ConnectStored(ctx context.Context, device known.Device) ReconnectResult {
-	return f.reconnectOne(ctx, device, nil, f.attachedAddrs(ctx))
+	return f.reconnectOne(ctx, device, nil, f.attachedDevices(ctx))
 }
 
-func (f *Fleet) reconnectOne(ctx context.Context, device known.Device, services []adb.MDNSService, attached map[string]bool) ReconnectResult {
+func (f *Fleet) reconnectOne(ctx context.Context, device known.Device, services []adb.MDNSService, attached attachedSet) ReconnectResult {
 	result := ReconnectResult{Device: device, Addr: device.Addr}
 
 	// Prefer a live mDNS advertisement for this device ID over the stored
@@ -80,12 +81,12 @@ func (f *Fleet) reconnectOne(ctx context.Context, device known.Device, services 
 		}
 	}
 
-	if result.Addr == "" {
-		result.Err = errNoAddress
+	if attached.has(device.DeviceID, result.Addr) {
+		result.Connected = true
 		return result
 	}
-	if attached[result.Addr] {
-		result.Connected = true
+	if result.Addr == "" {
+		result.Err = errNoAddress
 		return result
 	}
 
@@ -97,17 +98,34 @@ func (f *Fleet) reconnectOne(ctx context.Context, device known.Device, services 
 	return result
 }
 
-// attachedAddrs is the set of device serials already attached. For wireless
-// devices the serial *is* the host:port, which is what lets us skip work.
-func (f *Fleet) attachedAddrs(ctx context.Context) map[string]bool {
-	attached := make(map[string]bool)
+// attachedSet is the wireless devices adb already has a connection to.
+type attachedSet struct {
+	serials map[string]bool
+	// ids are the mDNS device IDs of those attached by name.
+	ids map[string]bool
+}
+
+func (a attachedSet) has(deviceID, addr string) bool {
+	return a.serials[addr] || a.ids[deviceID]
+}
+
+// attachedDevices is what is attached now, which lets us skip work. The
+// serial of a wireless device is its host:port when `adb connect` attached
+// it, and its mDNS name, "adb-ID-xyz._adb-tls-connect._tcp", when adb did so
+// by itself, as it does for phones it has paired with. Connecting to such a
+// phone's host:port would attach it a second time.
+func (f *Fleet) attachedDevices(ctx context.Context) attachedSet {
+	attached := attachedSet{serials: make(map[string]bool), ids: make(map[string]bool)}
 	devices, err := f.client.Devices(ctx)
 	if err != nil {
 		return attached
 	}
 	for _, d := range devices {
 		if d.Online() {
-			attached[d.Serial] = true
+			attached.serials[d.Serial] = true
+			if name, _, ok := strings.Cut(d.Serial, "._adb"); ok {
+				attached.ids[adb.MDNSService{Name: name}.DeviceID()] = true
+			}
 		}
 	}
 	return attached
