@@ -178,6 +178,34 @@ func TestInstallPromptKeepsPathVisibleInNarrowTerminal(t *testing.T) {
 	}
 }
 
+func TestScreenshotPromptKeepsDirVisibleInNarrowTerminal(t *testing.T) {
+	t.Parallel()
+	m := update(modelWithLines(t, 0), devices("a", "b"))
+	m = sized(m, 24, 12)
+	m = key(t, m, "s")
+	dir := "/start/" + strings.Repeat("x", 48) + "/shots"
+	m = key(t, m, dir)
+	status := func(m Model) string {
+		view := m.View()
+		return view[strings.LastIndexByte(view, '\n')+1:]
+	}
+	if bar := status(m); !strings.Contains(bar, "shot (2): ") || !strings.Contains(bar, "/shots") {
+		t.Errorf("narrow prompt hid the target count or dir at the cursor: %q", bar)
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	m = next.(Model)
+	if bar := status(m); !strings.Contains(bar, "/start/") {
+		t.Errorf("narrow prompt hid the start of the dir after Home: %q", bar)
+	}
+	m = sized(m, 60, 12)
+	if bar := status(m); !strings.Contains(bar, "screenshot 2 device(s) → dir: /start/") {
+		t.Errorf("wide prompt did not restore the full label and dir: %q", bar)
+	}
+	if m.input.Value() != dir {
+		t.Errorf("input value = %q, want %q", m.input.Value(), dir)
+	}
+}
+
 func TestInstallPromptEmptyEscapeAndHome(t *testing.T) {
 	fake := newFakeADB(t)
 	home := t.TempDir()
