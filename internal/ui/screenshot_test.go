@@ -488,3 +488,50 @@ func TestFormatBytesAndTildeHome(t *testing.T) {
 		}
 	}
 }
+
+// Duplicate online rows for the same serial must only be targeted once by
+// scopeTargets, prompts, and screenshots; otherwise startShots spawns two
+// concurrent screencap calls for one device and inflates the prompt count.
+func TestScopeTargetsAndScreenshotsDeduplicateSerials(t *testing.T) {
+	t.Parallel()
+	fake := shotADB(t)
+	m := shotModel(t, fake, "ok-1\tdevice model:Pixel_10\nok-1\tdevice model:Pixel_10\n")
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "ok-1" {
+		t.Fatalf("scopeTargets() = %q, want [ok-1]", got)
+	}
+
+	m = key(t, m, "i")
+	if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "install apk → 1 device(s):") {
+		t.Errorf("install prompt bar = %q, want 1 device(s)", bar)
+	}
+	m = key(t, m, "esc")
+
+	m = key(t, m, "s")
+	if bar := ansi.Strip(m.statusBar()); !strings.Contains(bar, "screenshot 1 device(s) → dir:") {
+		t.Errorf("screenshot prompt bar = %q, want 1 device(s)", bar)
+	}
+	dir := t.TempDir()
+	m = key(t, m, dir)
+	m = key(t, m, "enter")
+	if files := pngsIn(t, dir); len(files) != 1 {
+		t.Errorf("got %d PNGs (%q), want 1", len(files), files)
+	}
+	var captures int
+	for _, call := range fake.calls() {
+		if call == "-s ok-1 exec-out screencap -p" {
+			captures++
+		}
+	}
+	if captures != 1 {
+		t.Errorf("screencap ran %d times for ok-1, want 1: %q", captures, fake.calls())
+	}
+
+	// modelOf prefers the online row when an offline duplicate precedes it.
+	m.devices = []adb.Device{
+		{Serial: "ok-1", State: "offline", Model: ""},
+		{Serial: "ok-1", State: "device", Model: "Pixel_10"},
+	}
+	if got := m.modelOf("ok-1"); got != "Pixel_10" {
+		t.Errorf("modelOf(ok-1) = %q, want Pixel_10", got)
+	}
+}
