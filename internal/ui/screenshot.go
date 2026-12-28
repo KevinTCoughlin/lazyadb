@@ -196,13 +196,21 @@ func (m Model) shotTally() (done, failed, total int) {
 }
 
 // modelOf is serial's adb model name, for the screenshot's file name.
+// For duplicate serials, prefer the first online row.
 func (m Model) modelOf(serial string) string {
+	var fallback string
 	for _, d := range m.devices {
-		if d.Serial == serial {
+		if d.Serial != serial {
+			continue
+		}
+		if d.Online() {
 			return d.Model
 		}
+		if fallback == "" {
+			fallback = d.Model
+		}
 	}
-	return ""
+	return fallback
 }
 
 func (m Model) renderShotStatus(st shotStatus) string {
