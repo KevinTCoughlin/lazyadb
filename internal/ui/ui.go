@@ -358,11 +358,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// scoped to one device follows the selection.
 		m = m.refilter(func(m Model) Model {
 			m.devices = msg.devices
-			for i, d := range m.devices {
-				if d.Serial == selectedSerial {
-					m.selected = i
-					break
-				}
+			if i, ok := m.deviceIndex(selectedSerial); ok {
+				m.selected = i
 			}
 			if m.selected >= len(m.devices) {
 				m.selected = max(0, len(m.devices)-1)
@@ -933,11 +930,8 @@ func (m Model) rememberPaired(result fleet.PairResult) {
 		return
 	}
 	var label string
-	for _, d := range m.devices {
-		if d.Serial == result.ConnectAddr {
-			label = d.Label()
-			break
-		}
+	if i, ok := m.deviceIndex(result.ConnectAddr); ok {
+		label = m.devices[i].Label()
 	}
 	// A store write failing must not derail a successful pair; the panel
 	// already shows the connection, and the cost is re-pairing next time.
@@ -1428,20 +1422,34 @@ func (m Model) renderLine(line fleet.Line, width int) string {
 	return truncateStyled(rendered, width)
 }
 
-func (m Model) labelFor(serial string) string {
-	for _, d := range m.devices {
-		if d.Serial == serial {
-			return d.Label()
+// deviceIndex returns the index of serial in m.devices, preferring the first
+// online row when duplicate serials are present, else the first matching row.
+func (m Model) deviceIndex(serial string) (int, bool) {
+	fallback := -1
+	for i, d := range m.devices {
+		if d.Serial != serial {
+			continue
 		}
+		if d.Online() {
+			return i, true
+		}
+		if fallback == -1 {
+			fallback = i
+		}
+	}
+	return fallback, fallback >= 0
+}
+
+func (m Model) labelFor(serial string) string {
+	if i, ok := m.deviceIndex(serial); ok {
+		return m.devices[i].Label()
 	}
 	return serial
 }
 
 func (m Model) indexOf(serial string) int {
-	for i, d := range m.devices {
-		if d.Serial == serial {
-			return i
-		}
+	if i, ok := m.deviceIndex(serial); ok {
+		return i
 	}
 	return 0
 }
