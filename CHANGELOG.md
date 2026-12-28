@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.9](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.8...v0.4.9) (2026-12-28)
+
+
+### Fixed
+
+* **ui:** deduplicate serials in scopeTargets and prefer online row in modelOf ([#134](https://github.com/KevinTCoughlin/lazyadb/issues/134)) ([2f489fa](https://github.com/KevinTCoughlin/lazyadb/commit/2f489fa825eea3cd024da461e3dacfb3032a5bb0))
+* **ui:** keep the APK path visible in narrow install prompts ([#132](https://github.com/KevinTCoughlin/lazyadb/issues/132)) ([7ffe8ea](https://github.com/KevinTCoughlin/lazyadb/commit/7ffe8ea1996b0d136227b2793f0bb0a0e17c3fb0))
+
 ## [0.4.8](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.7...v0.4.8) (2026-12-27)
 
 
