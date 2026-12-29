@@ -194,6 +194,38 @@ func TestBufferCap(t *testing.T) {
 	}
 }
 
+func TestEvictionReleasesDroppedEntries(t *testing.T) {
+	b := New(3)
+	for i := range 3 {
+		b.Append(line("A", 'I', "Tag", string(rune('a'+i))))
+	}
+	origCap := cap(b.entries)
+	if origCap <= len(b.entries) {
+		t.Fatalf("expected spare backing capacity after filling ring, got len=%d cap=%d", len(b.entries), origCap)
+	}
+	backing := b.entries[:origCap]
+	dropped := backing[0]
+
+	b.Append(line("A", 'I', "Tag", "d"))
+	if got := b.Len(); got != 3 {
+		t.Fatalf("Len() = %d, want 3", got)
+	}
+	if slices.Contains(backing, dropped) {
+		t.Fatalf("evicted entry %q remains reachable in backing array", dropped.Line.Text)
+	}
+	if cap(b.entries) != origCap {
+		t.Fatalf("cap(b.entries) = %d, want %d (backing array shifted instead of compacting in place)", cap(b.entries), origCap)
+	}
+	for i := len(b.entries); i < len(backing); i++ {
+		if backing[i] != nil {
+			t.Fatalf("backing[%d] = %+v, want nil", i, backing[i])
+		}
+	}
+	if got := []string{b.entries[0].Line.Text, b.entries[1].Line.Text, b.entries[2].Line.Text}; !slices.Equal(got, []string{"b", "c", "d"}) {
+		t.Fatalf("retained entries = %q, want [b c d]", got)
+	}
+}
+
 // A device that logs frames without end under one tag must not grow one
 // entry without end: the ring bounds entries, not lines, so the frames past
 // maxFrames start new entries that the ring can evict.
