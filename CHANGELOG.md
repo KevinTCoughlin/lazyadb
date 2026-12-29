@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.11](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.10...v0.4.11) (2026-12-29)
+
+
+### Fixed
+
+* **ui:** clear startup reconnect failure when device connects via mDNS name ([#146](https://github.com/KevinTCoughlin/lazyadb/issues/146)) ([a481d11](https://github.com/KevinTCoughlin/lazyadb/commit/a481d11ea9884f32d26650e685ed1872e6976448))
+* **ui:** mark mDNS-attached known devices as attached in pairing panel ([#149](https://github.com/KevinTCoughlin/lazyadb/issues/149)) ([4958f1b](https://github.com/KevinTCoughlin/lazyadb/commit/4958f1be52cffdf3f5e60cf58477c7e5bf9e89f1))
+
 ## [0.4.10](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.9...v0.4.10) (2026-12-28)
 
 
