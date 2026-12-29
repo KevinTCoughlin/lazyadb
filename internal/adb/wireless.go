@@ -122,18 +122,19 @@ func (c *Client) Pair(ctx context.Context, addr, code string) (string, error) {
 	out, err := c.reasonOutput(ctx, "pair", addr, code)
 	output := strings.TrimSpace(out)
 	if err != nil {
-		if output != "" {
-			return output, fmt.Errorf("%s", failedLine(output))
+		if reason := nonDaemonFailedLine(output); reason != "" {
+			return output, fmt.Errorf("%s", reason)
 		}
 		return output, err
 	}
 	// adb pair exits 0 even when the code is wrong, so the output is the only
 	// signal that actually distinguishes success from failure.
 	if !paired(output) {
-		if output == "" {
-			output = "pairing failed"
+		reason := nonDaemonFailedLine(output)
+		if reason == "" {
+			reason = "pairing failed"
 		}
-		return output, fmt.Errorf("%s", failedLine(output))
+		return output, fmt.Errorf("%s", reason)
 	}
 	return output, nil
 }
@@ -157,15 +158,37 @@ func paired(output string) bool {
 }
 
 // failedLine is the line of output that gives adb's reason: the first that
-// starts "Failed:" or "failed to", or else the last line.
+// starts "Failed:" or "failed to", else the last non-daemon-startup line, or
+// else the last line.
 func failedLine(output string) string {
-	for _, line := range strings.Split(output, "\n") {
+	if reason := nonDaemonFailedLine(output); reason != "" {
+		return reason
+	}
+	return lastLine(output)
+}
+
+// nonDaemonFailedLine finds the failure reason in output, ignoring adb's
+// benign daemon startup lines so Pair and Connect fall back to stderr (or a
+// generic failure) instead of reporting "* daemon started successfully".
+func nonDaemonFailedLine(output string) string {
+	lines := strings.Split(output, "\n")
+	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "Failed:") || strings.HasPrefix(line, "failed to") {
 			return line
 		}
 	}
-	return lastLine(output)
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line != "" && !isDaemonStartLine(line) {
+			return line
+		}
+	}
+	return ""
+}
+
+func isDaemonStartLine(line string) bool {
+	return strings.HasPrefix(line, "* daemon not running") || strings.HasPrefix(line, "* daemon started successfully")
 }
 
 // Connect attaches to a paired device at host:port.
@@ -173,18 +196,23 @@ func (c *Client) Connect(ctx context.Context, addr string) (string, error) {
 	out, err := c.reasonOutput(ctx, "connect", addr)
 	output := strings.TrimSpace(out)
 	if err != nil {
-		if output != "" {
-			return output, fmt.Errorf("%s", failedLine(output))
+		if reason := nonDaemonFailedLine(output); reason != "" {
+			return output, fmt.Errorf("%s", reason)
 		}
 		return output, err
 	}
 	// Same story as pair: `adb connect` exits 0 whatever happened, and says
 	// what did on stdout.
 	if !connected(output) {
-		if output == "" {
-			output = "adb connect printed nothing"
+		reason := nonDaemonFailedLine(output)
+		if reason == "" {
+			if output == "" {
+				reason = "adb connect printed nothing"
+			} else {
+				reason = "adb connect failed"
+			}
 		}
-		return output, fmt.Errorf("%s", failedLine(output))
+		return output, fmt.Errorf("%s", reason)
 	}
 	return output, nil
 }

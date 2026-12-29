@@ -293,6 +293,9 @@ func TestPair(t *testing.T) {
 		// leaving only "exit status 1".
 		{"exit 1 with reason on stdout", `echo "Failed: Wrong password or connection was dropped."; exit 1`, "Wrong password"},
 		{"exit 1 with trailing diagnostic", `echo "Failed: Wrong password"; echo "retry later"; exit 1`, "Wrong password"},
+		{"exit 1 with daemon startup on stdout and reason on stderr", `echo "* daemon not running; starting now at tcp:5037"; echo "* daemon started successfully"; echo "Failed: Unable to start pairing client." >&2; exit 1`, "Unable to start pairing client"},
+		{"exit 1 with daemon failed to start on stdout", `echo "* daemon failed to start"; exit 1`, "daemon failed to start"},
+		{"exit 0 with only daemon startup on stdout", `echo "* daemon started successfully"`, "pairing failed"},
 		// adb's own text for a pairing the server did not confirm: it holds
 		// the words that mark a success.
 		{"failed after the handshake, exit 0", `echo "Failed: Successfully paired but server returned unknown response=7"`, "unknown response"},
@@ -328,6 +331,9 @@ func TestConnect(t *testing.T) {
 		{"exit 1 with reason on stderr", `echo "error: unknown host service" >&2; exit 1`, "unknown host service"},
 		{"failed, exit 1", `echo "failed to connect to '10.0.0.5:37000': No route to host"; exit 1`, "No route to host"},
 		{"exit 1 with trailing diagnostic", `echo "failed to connect to 10.0.0.5:37000: Connection refused"; echo "retry later"; exit 1`, "Connection refused"},
+		{"exit 1 with daemon startup on stdout and reason on stderr", `echo "* daemon not running; starting now at tcp:5037"; echo "* daemon started successfully"; echo "error: cannot connect to daemon" >&2; exit 1`, "cannot connect to daemon"},
+		{"exit 1 with daemon failed to start on stdout", `echo "* daemon failed to start"; exit 1`, "daemon failed to start"},
+		{"exit 0 with only daemon startup on stdout", `echo "* daemon started successfully"`, "adb connect failed"},
 		// A device that has not accepted this computer's key: adb reaches
 		// it, exits 0, and the device is listed as unauthorized.
 		{"failed to authenticate, exit 0", `echo "failed to authenticate to 10.0.0.5:37000"`, "failed to authenticate"},
