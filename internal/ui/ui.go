@@ -523,9 +523,13 @@ func waitForInstall(run *fleet.InstallRun) tea.Cmd {
 // duplicate online rows for the same serial are listed once.
 func (m Model) scopeTargets() []string {
 	scope, grouped := m.groupScope()
+	var selectedSerial string
+	if !grouped && !m.allDevices && m.selected >= 0 && m.selected < len(m.devices) {
+		selectedSerial = m.devices[m.selected].Serial
+	}
 	var serials []string
 	seen := make(map[string]bool, len(m.devices))
-	for i, d := range m.devices {
+	for _, d := range m.devices {
 		if !d.Online() || seen[d.Serial] {
 			continue
 		}
@@ -534,7 +538,7 @@ func (m Model) scopeTargets() []string {
 			if !scope.current[d.Serial] {
 				continue
 			}
-		case !m.allDevices && i != m.selected:
+		case !m.allDevices && d.Serial != selectedSerial:
 			continue
 		}
 		seen[d.Serial] = true

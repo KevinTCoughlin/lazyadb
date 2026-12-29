@@ -535,3 +535,17 @@ func TestScopeTargetsAndScreenshotsDeduplicateSerials(t *testing.T) {
 		t.Errorf("modelOf(ok-1) = %q, want Pixel_10", got)
 	}
 }
+
+// When adb lists an offline row ahead of an online row for the same serial and
+// single-device scope is on the first row, scopeTargets must still resolve the
+// online row for that serial so install and screenshot target it.
+func TestScopeTargetsSingleDeviceDuplicateSerialPrefersOnline(t *testing.T) {
+	t.Parallel()
+	fake := shotADB(t)
+	m := shotModel(t, fake, "dup-1\toffline\ndup-1\tdevice model:Pixel_10\n")
+	m.allDevices = false
+	m.selected = 0
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "dup-1" {
+		t.Fatalf("scopeTargets() = %q, want [dup-1]", got)
+	}
+}
