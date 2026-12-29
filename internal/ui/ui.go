@@ -351,7 +351,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		for _, d := range msg.devices {
 			if d.Online() {
-				m = m.reachable("", d.Serial)
+				var deviceID string
+				if name, _, ok := strings.Cut(d.Serial, "._adb"); ok {
+					deviceID = adb.MDNSService{Name: name}.DeviceID()
+				}
+				m = m.reachable(deviceID, d.Serial)
 			}
 		}
 		// The log's device column is labelled from this list, and a log
