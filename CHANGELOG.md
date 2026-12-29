@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.12](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.11...v0.4.12) (2026-12-29)
+
+
+### Fixed
+
+* **adb:** ignore daemon startup chatter when extracting Pair/Connect errors ([#152](https://github.com/KevinTCoughlin/lazyadb/issues/152)) ([bdcea3c](https://github.com/KevinTCoughlin/lazyadb/commit/bdcea3ce006ec390b7a005b00b841c9f399617d5))
+* **logbuf:** compact and clear evicted ring entries to release memory ([#153](https://github.com/KevinTCoughlin/lazyadb/issues/153)) ([7a023b6](https://github.com/KevinTCoughlin/lazyadb/commit/7a023b641c71cf27c74e8c5bde349c0cbb46f014))
+* **ui:** clear stale startup failure when disconnecting a live mDNS row ([#150](https://github.com/KevinTCoughlin/lazyadb/issues/150)) ([5d8ce66](https://github.com/KevinTCoughlin/lazyadb/commit/5d8ce669146f7c08e34fe8bf36f58af2fd328955))
+* **ui:** match selected device by serial in scopeTargets ([#154](https://github.com/KevinTCoughlin/lazyadb/issues/154)) ([df117c8](https://github.com/KevinTCoughlin/lazyadb/commit/df117c88a082d7cdd64edd9242d7d911d8f12013))
+
 ## [0.4.11](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.10...v0.4.11) (2026-12-29)
 
 
