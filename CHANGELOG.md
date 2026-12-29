@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.10](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.9...v0.4.10) (2026-12-28)
+
+
+### Fixed
+
+* **adb:** recognize wireless devices whose mDNS name ends in (2) ([#139](https://github.com/KevinTCoughlin/lazyadb/issues/139)) [skip ci] ([96eb74c](https://github.com/KevinTCoughlin/lazyadb/commit/96eb74cd4e23ea27bbce8dce3a33069e3a2810db))
+* **fleet:** don't attach a known phone twice at startup ([#140](https://github.com/KevinTCoughlin/lazyadb/issues/140)) [skip ci] ([0757256](https://github.com/KevinTCoughlin/lazyadb/commit/075725655b8f6511034aeedc1747990c451777a1))
+* **mcp:** keep log messages with a carriage return in one entry ([#141](https://github.com/KevinTCoughlin/lazyadb/issues/141)) [skip ci] ([ee37767](https://github.com/KevinTCoughlin/lazyadb/commit/ee37767c8abef2910dc8b35b4648253ae70a5020))
+* **ui:** count group property reads once per device ([#136](https://github.com/KevinTCoughlin/lazyadb/issues/136)) ([603dbca](https://github.com/KevinTCoughlin/lazyadb/commit/603dbca32c7cef5f6163eeca06903b1cf74b1cd1))
+* **ui:** keep screenshot dir visible in narrow prompts ([#138](https://github.com/KevinTCoughlin/lazyadb/issues/138)) ([3d9003e](https://github.com/KevinTCoughlin/lazyadb/commit/3d9003ee5f3f41915862476fa260e65a59a65a8b))
+
 ## [0.4.9](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.8...v0.4.9) (2026-12-28)
 
 
