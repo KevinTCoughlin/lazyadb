@@ -123,7 +123,7 @@ func (c *Client) Pair(ctx context.Context, addr, code string) (string, error) {
 	output := strings.TrimSpace(out)
 	if err != nil {
 		if output != "" {
-			return output, fmt.Errorf("%s", lastLine(output))
+			return output, fmt.Errorf("%s", failedLine(output))
 		}
 		return output, err
 	}
@@ -174,7 +174,7 @@ func (c *Client) Connect(ctx context.Context, addr string) (string, error) {
 	output := strings.TrimSpace(out)
 	if err != nil {
 		if output != "" {
-			return output, fmt.Errorf("%s", lastLine(output))
+			return output, fmt.Errorf("%s", failedLine(output))
 		}
 		return output, err
 	}

@@ -292,6 +292,7 @@ func TestPair(t *testing.T) {
 		// The reason on stdout was dropped when adb also exited non-zero,
 		// leaving only "exit status 1".
 		{"exit 1 with reason on stdout", `echo "Failed: Wrong password or connection was dropped."; exit 1`, "Wrong password"},
+		{"exit 1 with trailing diagnostic", `echo "Failed: Wrong password"; echo "retry later"; exit 1`, "Wrong password"},
 		// adb's own text for a pairing the server did not confirm: it holds
 		// the words that mark a success.
 		{"failed after the handshake, exit 0", `echo "Failed: Successfully paired but server returned unknown response=7"`, "unknown response"},
@@ -326,6 +327,7 @@ func TestConnect(t *testing.T) {
 		{"cannot connect, exit 0", `echo "cannot connect to 10.0.0.5:37000: No route to host"`, "No route to host"},
 		{"exit 1 with reason on stderr", `echo "error: unknown host service" >&2; exit 1`, "unknown host service"},
 		{"failed, exit 1", `echo "failed to connect to '10.0.0.5:37000': No route to host"; exit 1`, "No route to host"},
+		{"exit 1 with trailing diagnostic", `echo "failed to connect to 10.0.0.5:37000: Connection refused"; echo "retry later"; exit 1`, "Connection refused"},
 		// A device that has not accepted this computer's key: adb reaches
 		// it, exits 0, and the device is listed as unauthorized.
 		{"failed to authenticate, exit 0", `echo "failed to authenticate to 10.0.0.5:37000"`, "failed to authenticate"},
