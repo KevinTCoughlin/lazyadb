@@ -144,3 +144,28 @@ func TestDuplicateSerialLookupsPreferOnlineRow(t *testing.T) {
 		t.Errorf("indexOf() with no online row = %d, want 0", got)
 	}
 }
+
+// When adb lists an offline duplicate row ahead of the online row for the same
+// serial and the selection sits on that offline row, single-device install and
+// screenshot targeting must still find the online row for that serial.
+func TestScopeTargetsDuplicateSerialWhenOfflineRowSelected(t *testing.T) {
+	m := modelWithLines(t, 0)
+	m = update(m, devicesMsg{devices: []adb.Device{
+		{Serial: "10.0.0.5:5555", State: "offline", Model: ""},
+		{Serial: "10.0.0.5:5555", State: "device", Model: "Pixel_10"},
+	}})
+	m = press(m, "a") // scope to the selected device (row 0, offline duplicate)
+
+	if m.selected != 0 {
+		t.Fatalf("selected = %d, want 0 (offline duplicate row)", m.selected)
+	}
+	if got := m.scopeTargets(); len(got) != 1 || got[0] != "10.0.0.5:5555" {
+		t.Fatalf("scopeTargets() = %v, want [10.0.0.5:5555]", got)
+	}
+	if err := m.installRefused(); err != nil {
+		t.Errorf("installRefused() = %v, want nil", err)
+	}
+	if err := m.shotRefused(); err != nil {
+		t.Errorf("shotRefused() = %v, want nil", err)
+	}
+}
