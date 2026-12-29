@@ -132,8 +132,8 @@ func (b *Buffer) Append(line fleet.Line) {
 	b.last[src] = entry
 
 	if len(b.entries) > b.max {
-		dropped := b.entries[:len(b.entries)-b.max]
-		b.entries = b.entries[len(b.entries)-b.max:]
+		n := len(b.entries) - b.max
+		dropped := b.entries[:n]
 		// Evicted entries must not stay reachable as continuation targets,
 		// or a late frame would attach to an entry no longer in the buffer.
 		for _, old := range dropped {
@@ -141,6 +141,11 @@ func (b *Buffer) Append(line fleet.Line) {
 				delete(b.last, src)
 			}
 		}
+		// Compact in place and clear the vacated tail so dropped entries
+		// are eligible for GC immediately and cap does not shrink.
+		copy(b.entries, b.entries[n:])
+		clear(b.entries[b.max:])
+		b.entries = b.entries[:b.max]
 	}
 }
 
