@@ -379,6 +379,55 @@ func TestConnectAndDisconnectLiveRow(t *testing.T) {
 	}
 }
 
+func TestDisconnectLiveRowClearsUnreachable(t *testing.T) {
+	t.Parallel()
+	fake := newFakeADB(t)
+	fake.set("services", svcConnect)
+
+	store := newStore(t, {DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5"})
+	m := panelOver(t, fake, store)
+	m.unreachable = []fleet.ReconnectResult{
+		{
+			Device: known.Device{DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5"},
+			Addr:   "10.0.0.5:40000",
+			Err:    errors.New("failed to connect to '10.0.0.5:40000': Connection refused"),
+		},
+		{
+			Device: known.Device{DeviceID: "OTHER", Addr: "10.0.0.5:42137", Label: "Tablet"},
+			Addr:   "10.0.0.5:42137",
+			Err:    errors.New("failed to connect to '10.0.0.5:42137': No route to host"),
+		},
+	}
+
+	m = key(t, m, "d")
+	if m.pairErr != nil {
+		t.Fatalf("d failed: %v", m.pairErr)
+	}
+	if len(store.List()) != 0 {
+		t.Fatalf("d kept %+v in the store", store.List())
+	}
+	if len(m.unreachable) != 1 || m.unreachable[0].Device.DeviceID != "OTHER" {
+		t.Errorf("unreachable = %+v, want only OTHER kept after disconnecting/forgetting LIVE", m.unreachable)
+	}
+
+	// A failed disconnect keeps the device's startup failure visible.
+	store = newStore(t, {DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5"})
+	fake.set("disconnect.out", "error: no such device '10.0.0.5:42137'\n")
+	fake.set("disconnect.exit", "1")
+	m = panelOver(t, fake, store)
+	m.unreachable = []fleet.ReconnectResult{
+		{
+			Device: known.Device{DeviceID: "LIVE", Addr: "10.0.0.5:40000", Label: "Pixel 5"},
+			Addr:   "10.0.0.5:40000",
+			Err:    errors.New("failed to connect to '10.0.0.5:40000': Connection refused"),
+		},
+	}
+	m = key(t, m, "d")
+	if m.pairErr == nil || len(m.unreachable) != 1 {
+		t.Errorf("failed disconnect: pairErr=%v unreachable=%+v, want error and unreachable kept", m.pairErr, m.unreachable)
+	}
+}
+
 func TestConnectLiveRowRemembersDeviceAndClearsUnreachable(t *testing.T) {
 	t.Parallel()
 	fake := newFakeADB(t)

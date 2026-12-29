@@ -55,6 +55,7 @@ func (m Model) reconnectKnown() tea.Cmd {
 
 type pairDoneMsg struct {
 	result fleet.PairResult
+	forgot bool
 	err    error
 }
 
@@ -223,12 +224,13 @@ func (m Model) disconnect(svc adb.MDNSService) tea.Cmd {
 	store := m.store
 	return func() tea.Msg {
 		err := m.fleet.Disconnect(m.ctx, svc.Addr)
+		forgot := false
 		if err == nil && store != nil {
 			// Forgetting is best-effort: a store write failing should not be
 			// reported as a failed disconnect, because the disconnect worked.
-			_ = store.Forget(svc.DeviceID())
+			forgot = store.Forget(svc.DeviceID()) == nil
 		}
-		return pairDoneMsg{result: {ConnectAddr: svc.Addr}, err: err}
+		return pairDoneMsg{result: {ConnectAddr: svc.Addr, DeviceID: svc.DeviceID()}, forgot: forgot, err: err}
 	}
 }
 

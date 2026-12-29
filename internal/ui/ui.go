@@ -486,6 +486,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.rememberPaired(result)
 			if result.Connected {
 				m = m.reachable(result.DeviceID, result.ConnectAddr)
+			} else if msg.forgot {
+				// Clear only by device ID, matching forgetMsg, so another
+				// device that reused this address stays reported.
+				m = m.reachable(result.DeviceID, "")
 			}
 		}
 		// A newly connected device should show up in the fleet immediately,
