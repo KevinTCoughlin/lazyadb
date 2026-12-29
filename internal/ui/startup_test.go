@@ -174,6 +174,20 @@ func TestStartupReconnectFailureShowsOnTheMainScreen(t *testing.T) {
 		}
 	})
 
+	t.Run("cleared when it shows up by mDNS name", func(t *testing.T) {
+		t.Parallel()
+		fake := newFakeADB(t)
+		fake.set("connect.out", "failed to connect to '10.0.0.9:5555': No route to host\n")
+		fake.set("connect.exit", "1")
+		store := newStore(t, {DeviceID: "GONE123", Addr: "10.0.0.9:5555", Label: "Tablet"})
+		m := start(t, fake, store, time.Second)
+		fake.set("devices", "adb-GONE123-vWgJpq (2)._adb-tls-connect._tcp\tdevice model:Tab_S9\n")
+		m = drain(t, m, m.refresh())
+		if bar := ansi.Strip(m.statusBar()); strings.Contains(bar, "Tablet") || strings.Contains(bar, "No route") {
+			t.Errorf("attached by mDNS name, but the status bar still reads %q", bar)
+		}
+	})
+
 	t.Run("cleared when it is forgotten", func(t *testing.T) {
 		t.Parallel()
 		fake, store := unreachable(t)
