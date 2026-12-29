@@ -474,19 +474,27 @@ func (m Model) pairRowText(row pairRow, now time.Time) string {
 	// A device reattached at startup through its saved address is in the
 	// fleet even though mDNS can't see it; "last seen" would undersell that.
 	seen := "last seen " + relativeTime(now, d.LastConnected)
-	if m.isAttached(d.Addr) {
+	if m.isAttached(d.DeviceID, d.Addr) {
 		seen = "attached"
 	}
 	return padRight(addr, 22) + " " + padRight(label, 16) + " " + seen
 }
 
-func (m Model) isAttached(serial string) bool {
-	if serial == "" {
+func (m Model) isAttached(deviceID, addr string) bool {
+	if deviceID == "" && addr == "" {
 		return false
 	}
 	for _, d := range m.devices {
-		if d.Serial == serial && d.Online() {
+		if !d.Online() {
+			continue
+		}
+		if addr != "" && d.Serial == addr {
 			return true
+		}
+		if deviceID != "" {
+			if name, _, ok := strings.Cut(d.Serial, "._adb"); ok && (adb.MDNSService{Name: name}).DeviceID() == deviceID {
+				return true
+			}
 		}
 	}
 	return false

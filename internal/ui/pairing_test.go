@@ -289,3 +289,39 @@ func TestPairPanelViewKeepsSelectedRowWithinPanelHeight(t *testing.T) {
 		t.Errorf("selected row Phone-M clipped off 80x24 pairing panel View():\n%s", view)
 	}
 }
+
+// A known device that adb auto-attached by its mDNS name (rather than by its
+// saved host:port) is still online in the fleet and must be labelled
+// "attached" in the pairing panel's "Known, not advertising" section.
+func TestPairPanelMarksMDNSAttachedKnownDevice(t *testing.T) {
+	t.Parallel()
+	for _, serial := range []string{
+		"adb-DEV1-xyz._adb-tls-connect._tcp",
+		"adb-DEV1-xyz (2)._adb-tls-connect._tcp",
+	} {
+		t.Run(serial, func(t *testing.T) {
+			store, err := known.Load(filepath.Join(t.TempDir(), "known.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Remember(known.Device{
+				DeviceID:      "DEV1",
+				Addr:          "10.0.0.5:42137",
+				Label:         "Pixel 10",
+				LastConnected: time.Now().Add(-10 * time.Minute),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			m := pairModel(t, store)
+			m.devices = []adb.Device{{Serial: serial, State: "device", Model: "Pixel_10"}}
+
+			view := ansi.Strip(m.pairPanelView(100, 28))
+			if !strings.Contains(view, "attached") {
+				t.Errorf("known device attached as %q should show \"attached\":\n%s", serial, view)
+			}
+			if strings.Contains(view, "last seen") {
+				t.Errorf("known device attached as %q should not show \"last seen\":\n%s", serial, view)
+			}
+		})
+	}
+}
