@@ -524,12 +524,21 @@ func waitForInstall(run *fleet.InstallRun) tea.Cmd {
 // scopeTargets is what i and s act on: the fleet when scope is fleet-wide,
 // the scoped group's members when it is a group, or just the selected device
 // otherwise. Offline and unauthorized devices are never targeted, and
-// duplicate online rows for the same serial are listed once.
+// duplicate online rows for the same serial are listed once. When the
+// selection sits on an offline duplicate row, match by serial so the online
+// row for that device is still targeted.
 func (m Model) scopeTargets() []string {
 	scope, grouped := m.groupScope()
+	var selectedSerial string
+	if !m.allDevices && !grouped {
+		if m.selected < 0 || m.selected >= len(m.devices) {
+			return nil
+		}
+		selectedSerial = m.devices[m.selected].Serial
+	}
 	var serials []string
 	seen := make(map[string]bool, len(m.devices))
-	for i, d := range m.devices {
+	for _, d := range m.devices {
 		if !d.Online() || seen[d.Serial] {
 			continue
 		}
@@ -538,7 +547,7 @@ func (m Model) scopeTargets() []string {
 			if !scope.current[d.Serial] {
 				continue
 			}
-		case !m.allDevices && i != m.selected:
+		case !m.allDevices && d.Serial != selectedSerial:
 			continue
 		}
 		seen[d.Serial] = true
