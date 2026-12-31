@@ -15,7 +15,8 @@ type Member struct {
 type Resolution struct {
 	Group   Group
 	Members []Member
-	// Missing are the group's serials no attached device answers to.
+	// Missing lists each serial that no attached device answers to once, in
+	// the order it first appears in the group.
 	Missing []string
 }
 
@@ -66,7 +67,12 @@ func Resolve(groups []Group, devices []adb.Device, props map[string]map[string]s
 	for _, g := range groups {
 		res := Resolution{Group: g}
 		why := make(map[string]string)
+		seen := make(map[string]bool, len(g.Serials))
 		for _, s := range g.Serials {
+			if seen[s] {
+				continue
+			}
+			seen[s] = true
 			found := false
 			for _, d := range devices {
 				if d.Serial == s {
