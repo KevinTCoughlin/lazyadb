@@ -79,7 +79,7 @@ func TestResolveListsEachSerialOnce(t *testing.T) {
 	wifi := adb.Device{Serial: "192.168.1.40:41234", State: "device"}
 	usb := adb.Device{Serial: "USB", State: "device"}
 	groups := []Group{
-		{Name: "lab", Serials: []string{"USB", "SAVED", "GONE"}},
+		{Name: "lab", Serials: []string{"USB", "SAVED", "GONE", "AWAY", "GONE"}},
 		{Name: "desk", Serials: []string{"USB"}},
 	}
 	props := map[string]map[string]string{wifi.Serial: {SerialNoProp: "SAVED"}}
@@ -87,7 +87,7 @@ func TestResolveListsEachSerialOnce(t *testing.T) {
 	if want := []Member{{Device: wifi, Why: "ro.serialno SAVED"}, {Device: usb, Why: "serial"}}; !slices.Equal(got[0].Members, want) {
 		t.Errorf("lab members = %+v, want %+v", got[0].Members, want)
 	}
-	if want := []string{"GONE"}; !slices.Equal(got[0].Missing, want) {
+	if want := []string{"GONE", "AWAY"}; !slices.Equal(got[0].Missing, want) {
 		t.Errorf("lab missing = %q, want %q", got[0].Missing, want)
 	}
 	if want := []Member{{Device: usb, Why: "serial"}}; !slices.Equal(got[1].Members, want) {
