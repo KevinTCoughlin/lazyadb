@@ -357,6 +357,107 @@ func TestConnect(t *testing.T) {
 	}
 }
 
+// Windows and WSL adb builds end their error lines with \r\n. The reason
+// must reach the caller with the carriage returns and any surrounding
+// whitespace and ANSI escapes trimmed: a leaked \r would reposition the
+// cursor in the terminal, and strings.TrimSpace alone would not drop it
+// (it trims only the outer ends, while a "Failed:\r\n..." line splits on
+// \n leaving the \r inside the line).
+func TestPairAndConnectTrimWindowsErrorLines(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		body   string
+		want   string
+	}{
+		{
+			name:   "pair exit 1 stderr CRLF with surrounding whitespace",
+			method: "pair",
+			body:   `printf '  Failed: Unable to start pairing client. \r\n  '; exit 1`,
+			want:   "Failed: Unable to start pairing client.",
+		},
+		{
+			name:   "pair exit 1 stdout CRLF",
+			method: "pair",
+			body:   `printf 'Failed: Wrong password or connection was dropped.\r\n'; exit 1`,
+			want:   "Failed: Wrong password or connection was dropped.",
+		},
+		{
+			name:   "pair exit 1 stderr ANSI prefix and CRLF",
+			method: "pair",
+			body:   `printf '\033[31mFailed: \033[0m pairing dropped\r\n' >&2; exit 1`,
+			// The escape becomes its visible picture (␛), never an ESC byte.
+			want: "␛[31mFailed: ␛[0m pairing dropped",
+		},
+		{
+			name:   "pair exit 0 wrong code over CRLF",
+			method: "pair",
+			body:   `printf 'Failed: Wrong password or connection was dropped.\r\n'`,
+			want:   "Failed: Wrong password or connection was dropped.",
+		},
+		{
+			name:   "connect exit 1 stderr CRLF with surrounding whitespace",
+			method: "connect",
+			body:   `printf '  error: unknown host service \r\n'; exit 1`,
+			want:   "unknown host service",
+		},
+		{
+			name:   "connect exit 1 stdout CRLF",
+			method: "connect",
+			body:   `printf 'failed to connect to '\''10.0.0.5:37000'\'': No route to host\r\n'; exit 1`,
+			want:   "No route to host",
+		},
+		{
+			name:   "connect exit 1 stderr ANSI prefix and CRLF",
+			method: "connect",
+			body:   `printf '\033[2Jerror: cannot connect to daemon\r\n' >&2; exit 1`,
+			want:   "cannot connect to daemon",
+		},
+		{
+			name:   "connect exit 0 failure over CRLF",
+			method: "connect",
+			body:   `printf 'failed to authenticate to 10.0.0.5:37000\r\n'`,
+			want:   "failed to authenticate to 10.0.0.5:37000",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			bin, _ := scriptADB(t, tc.body)
+			c := New(bin)
+			var (
+				out string
+				err error
+			)
+			if tc.method == "pair" {
+				out, err = c.Pair(ctx, "10.0.0.5:41000", "123456")
+			} else {
+				out, err = c.Connect(ctx, "10.0.0.5:37000")
+			}
+			if err == nil {
+				t.Fatalf("%s = nil error, want %q", tc.method, tc.want)
+			}
+			// The reason must be exact, not merely contained: whatever
+			// else adb printed must not leak into the reported line.
+			if got := err.Error(); !strings.HasSuffix(got, tc.want) {
+				t.Errorf("err = %q, want it to end with %q", got, tc.want)
+			}
+			if strings.ContainsRune(err.Error(), '\r') {
+				t.Errorf("err = %q, want no carriage return", err)
+			}
+			// ESC is neutralised to its visible picture (␛), never passed
+			// through as a raw control byte.
+			if strings.ContainsRune(err.Error(), 0x1b) {
+				t.Errorf("err = %q, want no raw escape byte", err)
+			}
+			if strings.ContainsRune(out, '\r') || strings.ContainsRune(out, 0x1b) {
+				t.Errorf("output = %q, want no carriage return or raw escape byte", out)
+			}
+		})
+	}
+}
+
 func TestDisconnect(t *testing.T) {
 	bin, args := scriptADB(t, `echo "disconnected 10.0.0.5:37000"`)
 	if err := New(bin).Disconnect(context.Background(), "10.0.0.5:37000"); err != nil {
