@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.13](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.12...v0.4.13) (2026-12-31)
+
+
+### Fixed
+
+* **groups:** report missing serials once ([#160](https://github.com/KevinTCoughlin/lazyadb/issues/160)) ([62a4915](https://github.com/KevinTCoughlin/lazyadb/commit/62a491574ef6f85850ef471053c8e1fcdc06a97f))
+
 ## [0.4.12](https://github.com/KevinTCoughlin/lazyadb/compare/v0.4.11...v0.4.12) (2026-12-29)
 
 
