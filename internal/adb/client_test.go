@@ -387,7 +387,7 @@ func TestPairAndConnectTrimWindowsErrorLines(t *testing.T) {
 			method: "pair",
 			body:   `printf '\033[31mFailed: \033[0m pairing dropped\r\n' >&2; exit 1`,
 			// The escape becomes its visible picture (␛), never an ESC byte.
-			want:   "␛[31mFailed: ␛[0m pairing dropped",
+			want: "␛[31mFailed: ␛[0m pairing dropped",
 		},
 		{
 			name:   "pair exit 0 wrong code over CRLF",
